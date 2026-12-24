@@ -28,14 +28,6 @@ export default function Hero() {
           >
             GitHub
           </a>
-          <a
-            href="https://resumematcher.fyi/docs/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className={buttonClass({ variant: 'outline', size: 'lg' })}
-          >
-            {t('home.docs')}
-          </a>
           <Link href="/dashboard" className={buttonClass({ size: 'lg' })}>
             {t('home.launchApp')}
           </Link>
