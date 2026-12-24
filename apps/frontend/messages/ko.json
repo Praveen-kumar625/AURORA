@@ -40,8 +40,8 @@
     "partLoadFailed": "페이지의 이 부분을 불러오지 못했습니다. 페이지를 새로고침한 뒤 다시 시도하세요."
   },
   "home": {
-    "brandLine1": "Resume",
-    "brandLine2": "Matcher",
+    "brandLine1": "AURORA",
+    "brandLine2": "",
     "docs": "문서",
     "launchApp": "앱 실행"
   },
