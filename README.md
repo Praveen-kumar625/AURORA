@@ -1,18 +1,17 @@
+<div align="center">
+
 # AURORA Resume Hunter
 
-> One master resume. Every job, a resume made for that job.
+### One master resume. Every job, a resume made for that job.
 
-**Built by Praveen Kumar Jayswal** · Minor Project I (CS-508), Baderia Global Institute of Engineering and Management, Jabalpur
+**Praveen Kumar Jayswal** · Minor Project I (CS-508) · BGIEM, Jabalpur
 
-[![Live](https://img.shields.io/badge/live-aurora--liard--three.vercel.app-0E7A6B)](https://aurora-liard-three.vercel.app)
-[![Backend](https://img.shields.io/badge/backend-Render-46E3B7)](https://aurora-backend-ncsx.onrender.com)
-[![Version](https://img.shields.io/badge/version-1.4.0-blue)](https://github.com/Praveen-kumar625/AURORA)
-[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[Live Website](https://aurora-liard-three.vercel.app) · [Backend](https://aurora-backend-ncsx.onrender.com) · [GitHub](https://github.com/Praveen-kumar625/AURORA)
 
-**Live:** https://aurora-liard-three.vercel.app
-**Backend:** https://aurora-backend-ncsx.onrender.com
+</div>
 
 ---
+
 
 ## The Problem
 
