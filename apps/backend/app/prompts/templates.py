@@ -20,8 +20,7 @@ def get_language_name(code: str) -> str:
 
 
 # Schema with example values - used for prompts to show LLM expected format
-RESUME_SCHEMA_EXAMPLE = 
-"""{
+RESUME_SCHEMA_EXAMPLE = """{
   "personalInfo": {
     "name": "Praveen Kumar Jayswal",
     "title": "AI Engineer | Building LLM & RAG Systems",
