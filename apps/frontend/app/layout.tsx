@@ -1,6 +1,7 @@
 // Praveen Kumar Jayswal
 import type { Metadata, Viewport } from 'next';
 import {
+  Fraunces,
   Lato,
   Noto_Sans_JP,
   Noto_Sans_KR,
@@ -10,6 +11,12 @@ import {
 } from 'next/font/google';
 import { THEME_COLOR } from '@/lib/theme-color';
 import './(default)/css/globals.css';
+
+const fraunces = Fraunces({
+  variable: '--font-fraunces',
+  subsets: ['latin'],
+  display: 'swap',
+});
 
 const spaceGrotesk = Space_Grotesk({
   variable: '--font-space-grotesk',
@@ -86,7 +93,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en-US" className="h-full" suppressHydrationWarning>
       <body
-        className={`${spaceGrotesk.variable} ${lato.variable} ${raleway.variable} ${notoSansSC.variable} ${notoSansKR.variable} ${notoSansJP.variable} antialiased bg-ground text-ink-soft min-h-full`}
+        className={`${fraunces.variable} ${spaceGrotesk.variable} ${lato.variable} ${raleway.variable} ${notoSansSC.variable} ${notoSansKR.variable} ${notoSansJP.variable} antialiased bg-ground text-ink-soft min-h-full`}
       >
         {children}
       </body>
