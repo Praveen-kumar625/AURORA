@@ -45,4 +45,17 @@ describe('sanitizeHtml', () => {
     expect(out).not.toContain('img');
     expect(out).not.toContain('onerror');
   });
+
+  it('drops javascript and protocol-relative hrefs', () => {
+    expect(sanitizeHtml('<a href="javascript:alert(1)">click</a>')).not.toContain('href=');
+    expect(sanitizeHtml('<a href="//evil.example">click</a>')).not.toContain('href=');
+  });
+
+  it('keeps safe link target and rel attributes', () => {
+    const out = sanitizeHtml(
+      '<a href="https://example.com" target="_blank" rel="noopener noreferrer">link</a>'
+    );
+    expect(out).toContain('target="_blank"');
+    expect(out).toContain('rel="noopener noreferrer"');
+  });
 });
