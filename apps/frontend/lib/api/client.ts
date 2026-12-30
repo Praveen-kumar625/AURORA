@@ -5,8 +5,6 @@
  * Single source of truth for API configuration and base fetch utilities.
  */
 
-import { byokHeaders } from '../guest-storage';
-
 const DEFAULT_PUBLIC_API_URL = '/';
 // Server-side origin of the backend; same env var and default as the proxy in
 // next.config.ts, so print pages reach the backend wherever the proxy does.
@@ -94,51 +92,6 @@ async function bufferResponse(response: Response): Promise<Response> {
 }
 
 /**
- * Merge the browser-stored BYOK headers under the caller's own headers:
- * an explicit header (the settings page testing unsaved values) always
- * wins over the stored one. The caller's header shape is preserved — a
- * plain record stays a plain record — so existing callers and tests that
- * read `init.headers['Content-Type']` keep working.
- */
-export function withByokHeaders(
-  callerHeaders: HeadersInit | undefined,
-  stored: Record<string, string> = byokHeaders()
-): HeadersInit | undefined {
-  if (Object.keys(stored).length === 0) return callerHeaders;
-  if (callerHeaders === undefined) return { ...stored };
-  if (callerHeaders instanceof Headers || Array.isArray(callerHeaders)) {
-    const merged = new Headers(stored);
-    new Headers(callerHeaders).forEach((value, name) => merged.set(name, value));
-    return merged;
-  }
-  const callerNames = new Set(Object.keys(callerHeaders).map((name) => name.toLowerCase()));
-  const merged: Record<string, string> = {};
-  for (const [name, value] of Object.entries(stored)) {
-    if (!callerNames.has(name.toLowerCase())) merged[name] = value;
-  }
-  return { ...merged, ...callerHeaders };
-}
-
-/**
- * Whether BYOK headers may ride on this request. They carry the user's API
- * key, so they go only to our own API: relative endpoints (resolved against
- * API_BASE) and absolute URLs on the page's own origin or the configured
- * API origin — never to an arbitrary third-party URL a caller passes in.
- * Server-side there is no browser storage, so nothing is injected there.
- */
-function mayCarryByokHeaders(endpoint: string, isAbsoluteUrl: boolean): boolean {
-  if (typeof window === 'undefined') return false;
-  if (!isAbsoluteUrl) return true;
-  try {
-    const target = new URL(endpoint);
-    if (target.origin === window.location.origin) return true;
-    return API_BASE.startsWith('http') && target.origin === new URL(API_BASE).origin;
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Standard fetch wrapper with common error handling.
  * Returns the Response object for flexibility.
  *
@@ -200,14 +153,9 @@ export async function apiFetch(
   // Server-side calls (print pages) go straight to the backend, bypassing the
   // /api proxy route that injects the access token for browser calls.
   const serverToken = typeof window === 'undefined' ? process.env.AURORA_ACCESS_TOKEN : undefined;
-  // Guest mode: every browser API call carries the BYOK configuration saved
-  // in this browser, so the backend uses the user's own key for the request
-  // and stores nothing. Explicit caller headers win over the stored ones.
-  const byok = mayCarryByokHeaders(endpoint, isAbsoluteUrl) ? byokHeaders() : {};
-  const withByok = withByokHeaders(options?.headers, byok);
   const headers = serverToken
-    ? { ...(withByok as Record<string, string> | undefined), 'x-aurora-access-token': serverToken }
-    : withByok;
+    ? { ...options?.headers, 'x-aurora-access-token': serverToken }
+    : options?.headers;
 
   try {
     const request = fetch(url, { ...options, headers, signal: controller.signal }).then(

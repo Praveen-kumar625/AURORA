@@ -8,14 +8,12 @@ AURORA is a single-user app with two deployment shapes:
   loopback or the LAN (Ollama, LM Studio, llama.cpp) is a headline feature, so
   private endpoints are allowed.
 * **Hosted**: ``AURORA_ACCESS_TOKEN`` is set (the existing hosted signal, see
-  ``app/access_guard.py``), ``AURORA_HOSTED_MODE=1``, or public guest mode
-  (``AURORA_GUEST_MODE=1``). Whoever can reach the API must not be able to aim
-  the backend at loopback, private-network or cloud-metadata addresses
-  through a saved/tested Base URL, so only globally routable endpoints are
-  allowed. An operator who deliberately runs a private model server for a
-  hosted deployment opts back in explicitly with
-  ``AURORA_ALLOW_PRIVATE_LLM_ENDPOINTS=1`` — except in guest mode, where the
-  Base URL is caller-supplied per request and private endpoints stay blocked.
+  ``app/access_guard.py``) or ``AURORA_HOSTED_MODE=1``. Whoever can reach the
+  API must not be able to aim the backend at loopback, private-network or
+  cloud-metadata addresses through a saved/tested Base URL, so only globally
+  routable endpoints are allowed. An operator who deliberately runs a private
+  model server for a hosted deployment opts back in explicitly with
+  ``AURORA_ALLOW_PRIVATE_LLM_ENDPOINTS=1``.
 
 Known limits: the hostname is resolved and checked here, but LiteLLM resolves
 it again when connecting, so a DNS-rebinding race between the two lookups (and
@@ -70,28 +68,12 @@ class EndpointBlockedError(RuntimeError):
 
 
 def hosted_mode() -> bool:
-    """Whether this deployment is hosted rather than local/dev.
-
-    Guest mode is hosted by definition: the public can reach it and the
-    Base URL arrives per request from the caller.
-    """
-    return bool(
-        settings.aurora_guest_mode
-        or settings.aurora_hosted_mode
-        or settings.aurora_access_token.strip()
-    )
+    """Whether this deployment is hosted rather than local/dev."""
+    return bool(settings.aurora_hosted_mode or settings.aurora_access_token.strip())
 
 
 def private_endpoints_allowed() -> bool:
-    """Whether private/loopback LLM endpoints may be contacted.
-
-    Never in guest mode: there the Base URL is caller-supplied, so the
-    operator's private-endpoint opt-in (meant for their own saved model
-    server) must not become a public SSRF route into the deployment's
-    network.
-    """
-    if settings.aurora_guest_mode:
-        return False
+    """Whether private/loopback LLM endpoints may be contacted."""
     return bool(settings.aurora_allow_private_llm_endpoints) or not hosted_mode()
 
 

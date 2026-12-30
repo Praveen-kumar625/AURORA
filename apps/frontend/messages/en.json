@@ -1236,7 +1236,7 @@
     "sectionsNav": "Settings sections",
     "yourData": "Your data",
     "notes": {
-      "llm": "Keys are saved only in this browser, one per provider, so switching providers keeps the others. They are sent with each request and never stored on the server. A subscription provider uses your Claude or ChatGPT plan instead of a key.",
+      "llm": "Keys are saved encrypted in the app's database, one per provider, so switching providers keeps the others. A subscription provider uses your Claude or ChatGPT plan instead of a key.",
       "content": "The switches decide what is written automatically when a tailored resume is saved. Anything switched off can still be generated from the builder.",
       "language": "The interface language changes this app's text. The content language is the one the AI writes resumes, letters and messages in."
     },

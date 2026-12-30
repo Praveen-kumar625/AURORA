@@ -1236,7 +1236,7 @@
     "sectionsNav": "Secciones de ajustes",
     "yourData": "Tus datos",
     "notes": {
-      "llm": "Las claves se guardan solo en este navegador, una por proveedor, así que cambiar de proveedor conserva las demás. Se envían con cada solicitud y nunca se guardan en el servidor. Un proveedor de suscripción usa tu plan de Claude o ChatGPT en lugar de una clave.",
+      "llm": "Las claves se guardan cifradas en la base de datos de la aplicación, una por proveedor, así que cambiar de proveedor conserva las demás. Un proveedor de suscripción usa tu plan de Claude o ChatGPT en lugar de una clave.",
       "content": "Los interruptores deciden qué se escribe automáticamente al guardar un currículum personalizado. Lo que esté desactivado se puede generar igualmente desde el editor.",
       "language": "El idioma de la interfaz cambia los textos de esta aplicación. El idioma del contenido es en el que la IA escribe currículums, cartas y mensajes."
     },

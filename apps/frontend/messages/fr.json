@@ -1236,7 +1236,7 @@
     "sectionsNav": "Sections des paramètres",
     "yourData": "Vos données",
     "notes": {
-      "llm": "Les clés sont enregistrées uniquement dans ce navigateur, une par fournisseur : changer de fournisseur conserve les autres. Elles sont envoyées avec chaque requête et ne sont jamais stockées sur le serveur. Un fournisseur par abonnement utilise votre forfait Claude ou ChatGPT au lieu d'une clé.",
+      "llm": "Les clés sont enregistrées chiffrées dans la base de données de l'application, une par fournisseur : changer de fournisseur conserve les autres. Un fournisseur par abonnement utilise votre forfait Claude ou ChatGPT au lieu d'une clé.",
       "content": "Les interrupteurs décident de ce qui est rédigé automatiquement à l'enregistrement d'un CV personnalisé. Ce qui est désactivé peut toujours être généré depuis l'éditeur.",
       "language": "La langue de l'interface change les textes de l'application. La langue du contenu est celle dans laquelle l'IA rédige CV, lettres et messages."
     },

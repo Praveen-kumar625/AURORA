@@ -225,7 +225,7 @@ export default function SettingsPage() {
   const [apiKey, setApiKey] = useState('');
   const [apiBase, setApiBase] = useState('');
   const [hasStoredApiKey, setHasStoredApiKey] = useState(false);
-  // Per-provider browser key store status (guest mode: keys never leave this browser except as per-request headers) (drives the saved/empty hints and
+  // Per-provider encrypted key store status (drives the saved/empty hints and
   // the provider key list). Keyed by key-store provider name.
   const [apiKeyStatuses, setApiKeyStatuses] = useState<ApiKeyProviderStatus[]>([]);
   // 'auto' is the UI sentinel for "do not send reasoning_effort". Maps to
@@ -448,7 +448,7 @@ export default function SettingsPage() {
               : llmConfig.model || PROVIDER_INFO[safeProvider].defaultModel
           );
           setSavedModel(llmConfig.model || '');
-          // Whether THIS provider already has a key saved in this browser (per-provider,
+          // Whether THIS provider already has an encrypted key (per-provider,
           // not the legacy shared slot) drives the "leave blank to keep" hint.
           const keyProvider = llmProviderToKeyProvider(activeProvider);
           setHasStoredApiKey(statuses.some((s) => s.provider === keyProvider && s.configured));
@@ -604,7 +604,7 @@ export default function SettingsPage() {
 
       const trimmedKey = apiKey.trim();
 
-      // (1) Persist the key to the browser PER-PROVIDER store (only when the
+      // (1) Persist the key to the encrypted PER-PROVIDER store (only when the
       // user typed a new one). This is the bug fix: keys no longer ride on the
       // shared config slot, so saving one provider never wipes another's key.
       if (trimmedKey) {
@@ -768,7 +768,7 @@ export default function SettingsPage() {
     try {
       await clearAllApiKeys();
 
-      // The browser key store is now empty for every provider.
+      // The encrypted store is now empty for every provider.
       await refreshApiKeyStatus();
       // Refetch full LLM config to ensure local state is synced with backend
       const llmConfig = await fetchLlmConfig().catch(() => null);
@@ -1168,7 +1168,7 @@ export default function SettingsPage() {
                         </>
                       )}
 
-                      {/* Saved per-provider keys — each provider keeps its own browser-saved
+                      {/* Saved per-provider keys — each provider keeps its own encrypted
                   key, so switching providers never wipes another's. */}
                       {apiKeyStatuses.some((s) => s.configured) && (
                         <div className="space-y-2 border border-ink bg-paper p-3 shadow-sw-nested">

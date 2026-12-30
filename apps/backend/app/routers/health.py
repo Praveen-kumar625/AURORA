@@ -14,7 +14,6 @@ from app.llm import (
     AGENT_PROVIDER,
     LLMConfig,
     get_llm_config,
-    get_request_llm_config,
     operation_timeout_seconds,
 )
 from app.schemas import HealthResponse, StatusResponse
@@ -38,11 +37,9 @@ _EMPTY_DB_STATS = {
 def _request_timeout_seconds(config: LLMConfig | None) -> float:
     """The AI operation budget the web app should wait for, isolated like the rest.
 
-    ``config`` is the one ``get_status`` already loaded; None when that failed
-    (or a guest sent no BYOK headers), and the plain budget then applies.
+    ``config`` is the one ``get_status`` already loaded; None when that failed,
+    and the lookup is then made (and may fail) here.
     """
-    if config is None and settings.aurora_guest_mode:
-        return float(settings.request_timeout_seconds)
     try:
         return operation_timeout_seconds(config)
     except Exception:
@@ -89,25 +86,6 @@ async def get_status() -> StatusResponse:
     the config load or the database stats query degrades only its own field
     instead of 500-ing the whole endpoint.
     """
-    if settings.aurora_guest_mode:
-        # Guest mode reads neither the stored config nor the database:
-        # llm_configured reflects only the caller's BYOK headers, and the
-        # database fields stay at their empty placeholders.
-        config = get_request_llm_config()
-        llm_configured = config is not None and await asyncio.to_thread(
-            _llm_configured, config
-        )
-        return StatusResponse(
-            status="ready" if llm_configured else "setup_required",
-            llm_configured=llm_configured,
-            agent_mode=False,
-            llm_healthy=llm_configured,
-            has_master_resume=False,
-            database_stats=dict(_EMPTY_DB_STATS),
-            guest_mode=True,
-            request_timeout_seconds=_request_timeout_seconds(config),
-        )
-
     llm_configured = False
     agent_mode = False
     config: LLMConfig | None = None

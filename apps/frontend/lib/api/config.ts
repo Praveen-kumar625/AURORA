@@ -1,19 +1,5 @@
 // Praveen Kumar Jayswal
 import { apiFetch, apiError, setRequestTimeoutSeconds } from './client';
-import { guestLlmTest } from './guest';
-import {
-  clearGuestApiKeys,
-  clearGuestData,
-  deleteGuestApiKey,
-  getGuestApiKey,
-  getGuestApiKeys,
-  getGuestLlmConfig,
-  guestKeyProvider,
-  hasGuestLlmConfig,
-  saveGuestLlmConfig,
-  setGuestApiKey,
-  type GuestLlmConfig,
-} from '../guest-storage';
 
 // Supported LLM providers
 export type LLMProvider =
@@ -87,72 +73,32 @@ export interface LLMHealthCheck {
   error_detail?: string;
 }
 
-// Guest mode: the LLM configuration and API keys live only in this browser
-// (lib/guest-storage.ts). These functions keep their old signatures so the
-// settings page is unchanged, but nothing is read from or saved to the
-// server; `apiFetch` carries the config as BYOK headers per request.
-
-function toLlmConfig(stored: GuestLlmConfig | null): LLMConfig {
-  if (!stored) {
-    return {
-      provider: 'openai',
-      model: PROVIDER_INFO.openai.defaultModel,
-      // Keys are never handed back to the UI; presence shows via key status.
-      api_key: '',
-      api_base: null,
-      reasoning_effort: null,
-    };
-  }
-  return {
-    provider: stored.provider as LLMProvider,
-    model: stored.model,
-    api_key: '',
-    api_base: stored.api_base,
-    reasoning_effort: (stored.reasoning_effort as ReasoningEffort | null) ?? null,
-  };
-}
-
-// Fetch full LLM configuration (from browser storage)
+// Fetch full LLM configuration
 export async function fetchLlmConfig(): Promise<LLMConfig> {
-  return toLlmConfig(getGuestLlmConfig());
+  const res = await apiFetch('/config/llm-api-key', { credentials: 'include' });
+
+  if (!res.ok) throw await apiError(res, `Failed to load LLM config (status ${res.status}).`);
+
+  return res.json();
 }
 
-// Update LLM configuration (saved to browser storage only)
+// Update LLM configuration
 export async function updateLlmConfig(config: LLMConfigUpdate): Promise<LLMConfig> {
-  const stored = getGuestLlmConfig();
-  const provider = config.provider ?? (stored?.provider as LLMProvider | undefined) ?? 'openai';
-  const apiBase =
-    config.api_base !== undefined ? config.api_base?.trim() || null : (stored?.api_base ?? null);
-
-  // Same structured errors the server used to return, so the settings page's
-  // messages keep working: a provider that needs a Base URL must have one,
-  // and a saved key must not silently follow the config to a new endpoint.
-  if (PROVIDER_INFO[provider]?.requiresBaseUrl && !apiBase) {
-    throw new LlmConfigError('A Base URL is required for this provider.', MISSING_BASE_URL);
-  }
-  const endpointChanged =
-    stored !== null && stored.provider === provider && (stored.api_base ?? null) !== apiBase;
-  if (endpointChanged && !config.api_key?.trim() && getGuestApiKey(provider)) {
-    throw new LlmConfigError(
-      'Enter the API key to use it with the new Base URL.',
-      API_KEY_REQUIRED_FOR_ENDPOINT
-    );
-  }
-
-  if (config.api_key?.trim()) {
-    setGuestApiKey(provider, config.api_key);
-  }
-  const saved = saveGuestLlmConfig({
-    provider,
-    model: config.model?.trim() || stored?.model || PROVIDER_INFO[provider].defaultModel,
-    api_base: apiBase,
-    // '' clears; null/absent keeps the stored value (the old server contract).
-    reasoning_effort:
-      config.reasoning_effort === ''
-        ? null
-        : (config.reasoning_effort ?? stored?.reasoning_effort ?? null),
+  const res = await apiFetch('/config/llm-api-key', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(config),
   });
-  return toLlmConfig(saved);
+
+  if (!res.ok) {
+    // This endpoint can answer with {code, field, missing} (e.g. a missing Base
+    // URL); callers branch on `code`.
+    const error = await apiError(res, `Failed to update LLM config (status ${res.status}).`);
+    throw new LlmConfigError(error.message, error.code);
+  }
+
+  return res.json();
 }
 
 /** Raised by updateLlmConfig; `code` is the server's structured error code, if any. */
@@ -171,18 +117,24 @@ export const API_KEY_REQUIRED_FOR_ENDPOINT = 'api_key_required_for_endpoint';
 /** The provider needs a Base URL and none is saved. */
 export const MISSING_BASE_URL = 'missing_base_url';
 
-// Test LLM connection with optional config (for pre-save testing). The
-// config — saved or unsaved — reaches the backend as BYOK headers on the
-// guest endpoint; the key is never in the body and never saved server-side.
+// Test LLM connection with optional config (for pre-save testing)
 export async function testLlmConnection(config?: LLMConfigUpdate): Promise<LLMHealthCheck> {
-  if (!config) return guestLlmTest();
-  return guestLlmTest({
-    ...(config.provider ? { provider: config.provider } : {}),
-    ...(config.model ? { model: config.model } : {}),
-    ...(config.api_key?.trim() ? { api_key: config.api_key.trim() } : {}),
-    ...('api_base' in config ? { api_base: config.api_base ?? null } : {}),
-    ...('reasoning_effort' in config ? { reasoning_effort: config.reasoning_effort || null } : {}),
-  });
+  const options: RequestInit = {
+    method: 'POST',
+    credentials: 'include',
+  };
+
+  // If config provided, send it in the request body
+  if (config) {
+    options.headers = { 'Content-Type': 'application/json' };
+    options.body = JSON.stringify(config);
+  }
+
+  const res = await apiFetch('/config/llm-test', options);
+
+  if (!res.ok) throw await apiError(res, `Failed to test LLM connection (status ${res.status}).`);
+
+  return res.json();
 }
 
 // Fetch system status
@@ -193,9 +145,6 @@ export async function fetchSystemStatus(): Promise<SystemStatus> {
 
   const status: SystemStatus = await res.json();
   setRequestTimeoutSeconds(status.request_timeout_seconds);
-  // Guest mode: a provider configured in this browser counts as configured,
-  // even though the server (rightly) knows nothing about the key.
-  if (hasGuestLlmConfig()) status.llm_configured = true;
   return status;
 }
 
@@ -489,7 +438,8 @@ export type ApiKeyProvider =
 // name. Mirrors the backend `_PROVIDER_KEY_MAP` (gemini → google; the local
 // providers pass through). Keys are persisted under the key-store name.
 export function llmProviderToKeyProvider(provider: LLMProvider): ApiKeyProvider {
-  return guestKeyProvider(provider) as ApiKeyProvider;
+  if (provider === 'gemini') return 'google';
+  return provider as ApiKeyProvider;
 }
 
 export interface ApiKeyProviderStatus {
@@ -533,41 +483,47 @@ export const API_KEY_PROVIDER_INFO: Record<ApiKeyProvider, { name: string; descr
     ollama: { name: 'Ollama', description: 'Local Ollama server' },
   };
 
-// Fetch API key status for all providers (from browser storage; masked)
+// Fetch API key status for all providers
 export async function fetchApiKeyStatus(): Promise<ApiKeyStatusResponse> {
-  const keys = getGuestApiKeys();
-  return {
-    providers: (Object.keys(API_KEY_PROVIDER_INFO) as ApiKeyProvider[]).map((provider) => {
-      const key = keys[provider];
-      return {
-        provider,
-        configured: Boolean(key),
-        masked_key: key ? `••••${key.slice(-4)}` : null,
-      };
-    }),
-  };
+  const res = await apiFetch('/config/api-keys', { credentials: 'include' });
+
+  if (!res.ok) throw await apiError(res, `Failed to load API key status (status ${res.status}).`);
+
+  return res.json();
 }
 
-// Update API keys for one or more providers (browser storage only; an
-// empty value clears that provider's key)
+// Update API keys for one or more providers
 export async function updateApiKeys(keys: ApiKeysUpdateRequest): Promise<ApiKeysUpdateResponse> {
-  const updated: string[] = [];
-  for (const [provider, key] of Object.entries(keys)) {
-    if (key === undefined) continue;
-    setGuestApiKey(provider, key);
-    if (key.trim()) updated.push(provider);
-  }
-  return { message: 'API keys saved in this browser.', updated_providers: updated };
+  const res = await apiFetch('/config/api-keys', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(keys),
+  });
+
+  if (!res.ok) throw await apiError(res, `Failed to update API keys (status ${res.status}).`);
+
+  return res.json();
 }
 
-// Delete API key for a specific provider (browser storage only)
+// Delete API key for a specific provider
 export async function deleteApiKey(provider: ApiKeyProvider): Promise<void> {
-  deleteGuestApiKey(provider);
+  const res = await apiFetch(`/config/api-keys/${provider}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+
+  if (!res.ok) throw await apiError(res, `Failed to delete API key (status ${res.status}).`);
 }
 
-// Clear all API keys (browser storage only)
+// Clear all API keys
 export async function clearAllApiKeys(): Promise<void> {
-  clearGuestApiKeys();
+  const res = await apiFetch('/config/api-keys?confirm=CLEAR_ALL_KEYS', {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+
+  if (!res.ok) throw await apiError(res, `Failed to clear API keys (status ${res.status}).`);
 }
 
 // Reset database
@@ -580,7 +536,4 @@ export async function resetDatabase(): Promise<void> {
   });
 
   if (!res.ok) throw await apiError(res, `Failed to reset database (status ${res.status}).`);
-
-  // A reset means everything goes, including the guest data in this browser.
-  clearGuestData();
 }
