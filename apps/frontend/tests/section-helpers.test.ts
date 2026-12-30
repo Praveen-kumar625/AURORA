@@ -17,7 +17,6 @@ import {
 function meta(overrides: Partial<SectionMeta>): SectionMeta {
   return {
     id: 'x',
-    key: 'x',
     displayName: 'X',
     sectionType: 'text',
     isDefault: false,
