@@ -31,9 +31,11 @@ describe('community links', () => {
     render(<CommunityLinks variant="strip" />);
     const hrefOf = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
     expect(hrefOf('Follow @Praveen')).toBe('https://github.com/Praveen-kumar625');
-    expect(hrefOf('Star')).toBe('https://github.com/Praveen-kumar625');
+    expect(hrefOf('Star')).toBe('https://github.com/Praveen-kumar625/AURORA');
     expect(hrefOf('Sponsor')).toBe('https://github.com/sponsors/Praveen-kumar625');
-    expect(hrefOf('Contributors')).toBe('https://github.com/Praveen-kumar625');
+    expect(hrefOf('Contributors')).toBe(
+      'https://github.com/Praveen-kumar625/AURORA/graphs/contributors'
+    );
   });
 
   it.each(VARIANTS)('opens every %s link in a new tab, with no referrer leak', (variant) => {

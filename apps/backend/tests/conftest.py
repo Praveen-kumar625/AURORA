@@ -241,6 +241,14 @@ async def isolated_backend_state(
             "llm_api_base",
             "request_timeout_seconds",
             "local_llm_timeout_seconds",
+            # A developer's hosted-mode/access-token or tightened LLM limits
+            # must not change what the suite's fake endpoints may do.
+            "aurora_access_token",
+            "aurora_hosted_mode",
+            "aurora_allow_private_llm_endpoints",
+            "llm_rate_limit_per_minute",
+            "llm_daily_call_limit",
+            "llm_daily_token_limit",
         ):
             monkeypatch.setattr(
                 config_module.settings,
@@ -260,6 +268,13 @@ async def isolated_backend_state(
 
     invalidate_config_cache()
     crypto.reset_cache()
+    # Rate/spend reservations and cached DNS answers are process-global; a
+    # previous test's fake calls must not eat this test's budget.
+    from app.ai_limits import reset_llm_limits
+    from app.endpoint_policy import reset_resolution_cache
+
+    reset_llm_limits()
+    reset_resolution_cache()
     try:
         yield test_db
     finally:

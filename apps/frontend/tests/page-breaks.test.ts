@@ -52,10 +52,20 @@ describe('computePageStarts', () => {
     expect(computePageStarts(1500, 1090, [paragraph])).toEqual([0, 1060]);
   });
 
-  it('splits a zone taller than a page once it starts a page', () => {
-    expect(computePageStarts(2600, 1000, [{ top: 500, bottom: 2200 }])).toEqual([
-      0, 500, 1500, 2500,
-    ]);
+  it('splits a zone taller than a page at the page end instead of moving it whole', () => {
+    // Moving the cut to 500 would strand a half-empty first page and repeat
+    // almost the whole resume on page two; the zone cannot fit on any page.
+    expect(computePageStarts(2600, 1000, [{ top: 500, bottom: 2200 }])).toEqual([0, 1000, 2000]);
+  });
+
+  it('does not repeat a long resume on page two when one entry is taller than a page', () => {
+    // Header and summary end at 180; one unsplittable entry runs to 1500.
+    const zones = [{ top: 180, bottom: 1500 }];
+    expect(computePageStarts(1600, 1049, zones)).toEqual([0, 1049]);
+  });
+
+  it('still moves a zone that fits on the next page whole', () => {
+    expect(computePageStarts(1600, 1049, [{ top: 900, bottom: 1200 }])).toEqual([0, 900]);
   });
 });
 

@@ -1365,7 +1365,9 @@ class StatusResponse(BaseModel):
 
     In agent mode the user's coding agent does the AI work, so ``llm_configured``
     and ``llm_healthy`` stay false and ``status`` is ``ready`` as soon as a master
-    resume exists.
+    resume exists. ``GET /status`` never calls the provider, so ``llm_healthy``
+    mirrors ``llm_configured`` (configured and allowed to be called); the live
+    probe is ``POST /config/llm-test``.
     """
 
     status: str

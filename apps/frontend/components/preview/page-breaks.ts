@@ -51,6 +51,12 @@ export function computePageStarts(
     while (moved) {
       moved = false;
       for (const zone of zones) {
+        // A zone taller than a whole page can never be kept together on the
+        // next page either, so moving the cut to its top only strands a
+        // near-empty first page and repeats almost the whole resume on page
+        // two. Let it split at the cut, as Chromium splits an avoid block
+        // that is taller than the page; smaller zones inside it still apply.
+        if (!zone.lineHeight && zone.bottom - zone.top > pageHeight + EPSILON) continue;
         if (
           zone.top < cut - EPSILON &&
           zone.bottom > cut + EPSILON &&

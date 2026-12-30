@@ -327,6 +327,49 @@ class Settings(BaseSettings):
     # the /api/v1/health liveness probe. Unset: no gate (local default).
     aurora_access_token: str = ""
 
+    # Hosted deployment (AURORA_HOSTED_MODE=1): the LLM Base URL may not point
+    # at private, loopback or cloud-metadata addresses (see
+    # app/endpoint_policy.py). Setting AURORA_ACCESS_TOKEN already implies
+    # hosted mode; this flag covers a hosted deployment behind another gate.
+    # Unset with no access token is the local/dev default, where a local
+    # Ollama/LM Studio server is allowed.
+    aurora_hosted_mode: bool = False
+    # Explicit operator opt-in (AURORA_ALLOW_PRIVATE_LLM_ENDPOINTS=1) for a
+    # hosted deployment whose model server really is on a private network.
+    aurora_allow_private_llm_endpoints: bool = False
+
+    # LLM spend guardrails (see app/ai_limits.py), counted per process across
+    # every provider call, health probes included. 0 disables a limit.
+    # LLM_RATE_LIMIT_PER_MINUTE caps bursts; the daily caps bound what a
+    # runaway loop or an abusive caller can spend on the saved provider key.
+    # Tokens are estimated (prompt characters / 4 + the output cap), so the
+    # token cap is a spend ceiling, not a billing figure.
+    llm_rate_limit_per_minute: int = 120
+    llm_daily_call_limit: int = 2000
+    llm_daily_token_limit: int = 10_000_000
+
+    @field_validator(
+        "llm_rate_limit_per_minute",
+        "llm_daily_call_limit",
+        "llm_daily_token_limit",
+        mode="before",
+    )
+    @classmethod
+    def clamp_llm_limit(cls, v: Any, info: ValidationInfo) -> int:
+        """A blank/invalid/negative limit falls back to the default, never off.
+
+        Only an explicit 0 disables a limit; a typo in the environment must
+        not silently remove the spend cap or crash startup.
+        """
+        default = cls.model_fields[str(info.field_name)].default
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return default
+        try:
+            value = int(float(str(v).strip()))
+        except (TypeError, ValueError, OverflowError):
+            return default
+        return value if value >= 0 else default
+
     # The frontend's optional Basic-auth gate (AURORA_UI_USER /
     # AURORA_UI_PASSWORD there). The PDF renderer presents the same pair when
     # it loads print pages; unset when the gate is off.

@@ -1,6 +1,7 @@
 # Praveen Kumar Jayswal
 """Health check and status endpoints."""
 
+import asyncio
 import logging
 
 from fastapi import APIRouter
@@ -8,10 +9,10 @@ from fastapi import APIRouter
 from app.chatgpt_auth import is_connected as chatgpt_is_connected
 from app.config import settings
 from app.database import db
+from app.endpoint_policy import api_base_blocked
 from app.llm import (
     AGENT_PROVIDER,
     LLMConfig,
-    check_llm_health,
     get_llm_config,
     operation_timeout_seconds,
 )
@@ -46,25 +47,46 @@ def _request_timeout_seconds(config: LLMConfig | None) -> float:
         return float(settings.request_timeout_seconds)
 
 
+def _llm_configured(config: LLMConfig) -> bool:
+    """Whether a usable model is configured, without contacting the provider.
+
+    Mirrors the preconditions ``check_llm_health`` checks before its probe:
+    a key (or a provider that runs without one / a ChatGPT sign-in), the key
+    confirmed for the saved Base URL, and an endpoint the SSRF policy allows.
+    """
+    if not getattr(config, "endpoint_confirmed", True):
+        return False
+    if api_base_blocked(config.provider, getattr(config, "api_base", None)):
+        return False
+    return bool(
+        config.api_key
+        or config.provider in ("ollama", "openai_compatible", "claude_cli")
+        or (config.provider == "chatgpt" and chatgpt_is_connected())
+    )
+
+
 @router.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
     """Lightweight liveness check for Docker HEALTHCHECK.
 
-    Does NOT call the LLM provider. Use GET /status for full LLM health.
+    Does NOT call the LLM provider.
     """
     return HealthResponse(status="healthy")
 
 
 @router.get("/status", response_model=StatusResponse)
 async def get_status() -> StatusResponse:
-    """Get comprehensive application status.
+    """Get comprehensive application status, without calling the LLM.
 
-    Each subsystem check is isolated: a failure in the LLM health probe or the
-    database stats query degrades only its own field instead of 500-ing the
-    whole endpoint, so the status page can still report partial/degraded state.
+    ``llm_healthy`` reports configuration state only (see
+    ``_llm_configured``): this endpoint is polled by the web app, and a real
+    completion per poll would spend the provider key and could be driven by
+    anyone who can reach it. The explicit live probe is
+    ``POST /config/llm-test``. Each subsystem check is isolated: a failure in
+    the config load or the database stats query degrades only its own field
+    instead of 500-ing the whole endpoint.
     """
     llm_configured = False
-    llm_healthy = False
     agent_mode = False
     config: LLMConfig | None = None
     try:
@@ -72,17 +94,13 @@ async def get_status() -> StatusResponse:
         # In agent mode the user's coding agent does the AI work, so the app
         # has no model of its own to configure.
         agent_mode = config.provider == AGENT_PROVIDER
-        # ollama / openai_compatible / claude_cli run without a key, matching
-        # check_llm_health. chatgpt is configured once the user has signed in.
-        llm_configured = not agent_mode and (
-            bool(config.api_key)
-            or config.provider in ("ollama", "openai_compatible", "claude_cli")
-            or (config.provider == "chatgpt" and chatgpt_is_connected())
+        # In a thread: the endpoint-policy check resolves the hostname in
+        # hosted mode, and DNS must not stall the event loop.
+        llm_configured = not agent_mode and await asyncio.to_thread(
+            _llm_configured, config
         )
-        llm_status = await check_llm_health(config)
-        llm_healthy = bool(llm_status.get("healthy"))
     except Exception:
-        logger.exception("Status: LLM health check failed")
+        logger.exception("Status: LLM configuration check failed")
 
     db_stats: dict = dict(_EMPTY_DB_STATS)
     try:
@@ -91,6 +109,9 @@ async def get_status() -> StatusResponse:
         logger.exception("Status: database stats failed")
 
     has_master_resume = bool(db_stats.get("has_master_resume"))
+    # No provider call is made here, so "healthy" means "configured and
+    # allowed to be called"; see the docstring above.
+    llm_healthy = llm_configured
 
     return StatusResponse(
         status="ready"

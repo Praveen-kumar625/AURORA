@@ -52,6 +52,9 @@ _BY_CLASS_NAME: dict[str, ParseFailure] = {
     # often a model name the server doesn't serve.
     "BadRequestError": "model_rejected",
     "NotFoundError": "model_rejected",
+    # This app's own guardrails (app/ai_limits.py, app/endpoint_policy.py).
+    "LLMRateLimitError": "model_rate_limited",
+    "EndpointBlockedError": "model_setup",
     "AgentModeError": "model_setup",
     "ClaudeCliNotFoundError": "model_setup",
     "ChatGPTNotConnectedError": "model_setup",

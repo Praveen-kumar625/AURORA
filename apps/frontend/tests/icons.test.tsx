@@ -51,7 +51,9 @@ describe('components/ui/icons', () => {
     const planned = await plannedIcons(root);
     const generated = fs
       .readdirSync(dir)
-      .filter((f) => fs.readFileSync(path.join(dir, f), 'utf8').startsWith(HEADER));
+      .filter((f) =>
+        fs.readFileSync(path.join(dir, f), 'utf8').startsWith(`// Praveen Kumar Jayswal\n${HEADER}`)
+      );
 
     expect(generated.sort()).toEqual(Object.keys(planned).sort());
     for (const [file, contents] of Object.entries(planned)) {

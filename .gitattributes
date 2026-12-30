@@ -1,0 +1,15 @@
+# Binary files must never pass through text encoding conversion: the ATS PDF
+# fixtures were once mangled by UTF-8 replacement characters and lost their
+# compressed streams irreversibly.
+*.pdf binary
+*.docx binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.zip binary

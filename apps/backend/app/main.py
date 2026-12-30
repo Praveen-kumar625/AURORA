@@ -20,8 +20,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import __version__
 from app.access_guard import AccessGuardMiddleware
 from app.ai_budget import operation_error_content
+from app.ai_limits import LLMRateLimitError
 from app.config import settings
 from app.database import DatabaseBusyError, db
+from app.endpoint_policy import EndpointBlockedError
 from app.host_guard import HostGuardMiddleware
 from app.pdf import close_pdf_renderer
 from app.routers import (
@@ -140,6 +142,29 @@ async def database_busy_handler(
     )
 
 
+@app.exception_handler(LLMRateLimitError)
+async def llm_rate_limit_handler(
+    request: Request, error: LLMRateLimitError
+) -> JSONResponse:
+    """429 for LLM calls refused by the rate/spend cap (non-AI-route paths)."""
+    return JSONResponse(
+        status_code=429,
+        content=operation_error_content(request, str(error)),
+        headers={"Retry-After": str(error.retry_after_seconds)},
+    )
+
+
+@app.exception_handler(EndpointBlockedError)
+async def endpoint_blocked_handler(
+    request: Request, error: EndpointBlockedError
+) -> JSONResponse:
+    """422 for LLM endpoints the SSRF policy refuses to contact."""
+    return JSONResponse(
+        status_code=422,
+        content=operation_error_content(request, str(error)),
+    )
+
+
 # CORS middleware - origins configurable via CORS_ORIGINS env var.
 # Wildcards are dropped: with credentials they would reflect any origin.
 # No cookie auth exists, so credentials stay off.
@@ -151,9 +176,7 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization", "X-Aurora-Access-Token"],
 )
 # Optional shared-secret gate; inert unless AURORA_ACCESS_TOKEN is set.
-app.add_middleware(
-    AccessGuardMiddleware, access_token=settings.aurora_access_token
-)
+app.add_middleware(AccessGuardMiddleware, access_token=settings.aurora_access_token)
 # Added last so it runs first: reject requests for hosts this app does not serve.
 app.add_middleware(HostGuardMiddleware, allowed_hosts=settings.effective_allowed_hosts)
 

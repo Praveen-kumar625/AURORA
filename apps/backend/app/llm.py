@@ -18,7 +18,12 @@ from urllib.parse import urlsplit, urlunsplit
 from pydantic import BaseModel, field_validator
 
 from app.ai_budget import remaining_timeout
-from app.ai_limits import validate_prompt_size
+from app.ai_limits import (
+    LLMRateLimitError,
+    estimate_call_tokens,
+    reserve_llm_call,
+    validate_prompt_size,
+)
 from app.chatgpt_auth import ChatGPTNotConnectedError
 from app.chatgpt_auth import is_connected as chatgpt_is_connected
 from app.chatgpt_inference import ChatGPTPlanError, chatgpt_acompletion
@@ -31,6 +36,11 @@ from app.config import (
 )
 from app.config_store import load_config_file, save_config_file
 from app.crypto import keyed_digest
+from app.endpoint_policy import (
+    EndpointBlockedError,
+    api_base_blocked,
+    validate_api_base,
+)
 from app.host_guard import LOOPBACK_HOSTS
 from app.redaction import redact_credentials
 
@@ -621,6 +631,13 @@ async def _route_acompletion(config: LLMConfig, transport: Any, **kwargs: Any) -
             "The API key is not confirmed for the saved Base URL. "
             "Re-enter the key in Settings."
         )
+    # SSRF policy, checked on every call so an endpoint saved before hosted
+    # mode was switched on is still never contacted. In a thread: hosted mode
+    # resolves the hostname, and DNS must not stall the event loop.
+    await asyncio.to_thread(validate_api_base, config.provider, config.api_base)
+    # Rate/spend cap, reserved per attempt (a refused-parameter retry below
+    # is a second provider call and reserves again).
+    reserve_llm_call(estimate_call_tokens(kwargs.get("messages"), kwargs))
     if config.provider == "claude_cli":
         return await claude_acompletion(cli_model=config.model, **kwargs)
     if config.provider == "chatgpt":
@@ -640,6 +657,7 @@ async def _route_acompletion(config: LLMConfig, transport: Any, **kwargs: Any) -
                 ", ".join(sorted(kwargs.keys() - retry_kwargs.keys())),
             )
             kwargs = retry_kwargs
+            reserve_llm_call(estimate_call_tokens(kwargs.get("messages"), kwargs))
 
 
 def _extract_text_parts(
@@ -1593,7 +1611,11 @@ async def check_llm_health(
         # Provide a minimal, actionable client-facing hint without leaking secrets.
         error_code = "health_check_failed"
         message = str(e)
-        if isinstance(e, ClaudeCliNotFoundError):
+        if isinstance(e, EndpointBlockedError):
+            error_code = EndpointBlockedError.code
+        elif isinstance(e, LLMRateLimitError):
+            error_code = e.code
+        elif isinstance(e, ClaudeCliNotFoundError):
             error_code = "claude_cli_not_found"
         elif isinstance(e, ChatGPTNotConnectedError):
             error_code = "chatgpt_not_connected"
@@ -1613,6 +1635,8 @@ async def check_llm_health(
             "model": config.model,
             "error_code": error_code,
         }
+        if isinstance(e, LLMRateLimitError):
+            result["retry_after_seconds"] = e.retry_after_seconds
         if include_details:
             result["test_prompt"] = _to_code_block(prompt)
             result["model_output"] = _to_code_block(None)
@@ -1701,7 +1725,7 @@ async def complete(
         if not content:
             raise ValueError("Response contained no visible output")
         return content
-    except TimeoutError:
+    except (TimeoutError, EndpointBlockedError, LLMRateLimitError):
         raise
     except Exception as e:
         # Log the actual error server-side for debugging
@@ -1845,7 +1869,11 @@ def _openrouter_api_base(config: LLMConfig) -> str:
     TLS (a local proxy) is not asked for it; OpenRouter is.
     """
     api_base = _normalize_api_base(config.provider, config.api_base, config.model)
-    if api_base and api_base.lower().startswith("https://"):
+    if (
+        api_base
+        and api_base.lower().startswith("https://")
+        and not api_base_blocked(config.provider, api_base)
+    ):
         return api_base
     return OPENROUTER_API_BASE
 
@@ -1975,6 +2003,15 @@ def get_safe_max_tokens(
         Safe token count, clamped correctly and always >= 1.
     """
     safe_requested = max(1, requested)
+
+    # A blocked Ollama endpoint must not be asked for model info either:
+    # without an api_base LiteLLM would ask its localhost default instead.
+    if (
+        config is not None
+        and config.provider == "ollama"
+        and api_base_blocked(config.provider, config.api_base)
+    ):
+        return min(safe_requested, FALLBACK_MAX_TOKENS)
 
     try:
         info = _litellm().get_model_info(model=model_name, **_ollama_server(config))
@@ -2644,6 +2681,10 @@ async def _complete_json(
                 )
                 continue
             raise ValueError(f"Failed to parse JSON after {retries + 1} attempts: {e}")
+
+        except (EndpointBlockedError, LLMRateLimitError):
+            # Refused before any provider call: retrying cannot help.
+            raise
 
         except ValueError as e:
             # Content quality — empty response, JSON extraction failure

@@ -62,6 +62,7 @@ export async function plannedIcons(root = ROOT) {
     if (!drawing) throw new Error(`${file} has no drawing: add one to scripts/icon-set.mjs`);
     const draw = (shapes) => (ref.mirror ? mirror(compile(shapes)) : compile(shapes));
     files[`${file}.tsx`] = [
+      '// Praveen Kumar Jayswal',
       HEADER,
       "import { IconSvg, type IconProps } from './icon-svg';",
       '',
@@ -86,7 +87,9 @@ function staleFiles(dir, planned) {
   return fs
     .readdirSync(dir)
     .filter(
-      (f) => !(f in planned) && fs.readFileSync(path.join(dir, f), 'utf8').startsWith(HEADER)
+      (f) =>
+        !(f in planned) &&
+        fs.readFileSync(path.join(dir, f), 'utf8').startsWith(`// Praveen Kumar Jayswal\n${HEADER}`)
     );
 }
 

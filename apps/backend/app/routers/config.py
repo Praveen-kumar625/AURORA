@@ -18,6 +18,7 @@ from app.config_store import (
     save_config_file,
 )
 from app.database import db
+from app.endpoint_policy import EndpointBlockedError, validate_api_base
 from app.llm import (
     API_BASE_KEY_BINDING,
     API_KEY_REQUIRED_FOR_ENDPOINT,
@@ -220,6 +221,20 @@ async def update_llm_config(
                 "missing": ["api_base"],
             },
         )
+    # SSRF policy: in hosted mode a Base URL naming a private, loopback or
+    # metadata address is refused at save time (and again before every call,
+    # for endpoints saved before hosted mode was switched on).
+    try:
+        validate_api_base(resolved_provider, _effective_api_base(stored))
+    except EndpointBlockedError as error:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": EndpointBlockedError.code,
+                "field": "api_base",
+                "message": str(error),
+            },
+        ) from error
     # The API is unauthenticated: pointing a saved key at a new custom endpoint
     # requires that key, or anyone who can reach this server could redirect it.
     resolved_key = resolve_api_key(stored, resolved_provider)

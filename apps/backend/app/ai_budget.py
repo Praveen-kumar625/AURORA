@@ -12,7 +12,8 @@ from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
-from app.ai_limits import PromptSizeError
+from app.ai_limits import LLMRateLimitError, PromptSizeError
+from app.endpoint_policy import EndpointBlockedError
 
 logger = logging.getLogger(__name__)
 _deadline: ContextVar[float | None] = ContextVar("ai_operation_deadline", default=None)
@@ -90,6 +91,21 @@ class AIOperationRoute(APIRoute):
                     return await handler(request)
             except PromptSizeError as error:
                 logger.info("AI prompt rejected by input limit: route=%s", self.path)
+                return JSONResponse(
+                    status_code=422,
+                    content=operation_error_content(request, str(error)),
+                )
+            except LLMRateLimitError as error:
+                logger.info("AI call refused by %s: route=%s", error.code, self.path)
+                return JSONResponse(
+                    status_code=429,
+                    content=operation_error_content(request, str(error)),
+                    headers={"Retry-After": str(error.retry_after_seconds)},
+                )
+            except EndpointBlockedError as error:
+                logger.warning(
+                    "AI call refused by endpoint policy: route=%s", self.path
+                )
                 return JSONResponse(
                     status_code=422,
                     content=operation_error_content(request, str(error)),

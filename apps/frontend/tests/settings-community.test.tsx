@@ -16,7 +16,7 @@ describe('settings community strip', () => {
     expect(screen.getByText('community.settingsPrompt')).toBeInTheDocument();
     const sponsor = screen.getByRole('link', { name: 'community.sponsorProject' });
     const discord = screen.getByRole('link', { name: 'community.joinTheDiscord' });
-    expect(sponsor).toHaveAttribute('href', 'https://github.com/sponsors/Praveen');
+    expect(sponsor).toHaveAttribute('href', 'https://github.com/sponsors/Praveen-kumar625');
     expect(discord).toHaveAttribute('href', 'https://dsc.gg/AURORA');
     expect(screen.getAllByRole('link')).toHaveLength(2);
   });
@@ -32,7 +32,7 @@ describe('settings About section', () => {
     expect(hrefs).toEqual([
       'https://github.com/Praveen-kumar625',
       'https://github.com/Praveen-kumar625/AURORA',
-      'https://github.com/sponsors/Praveen',
+      'https://github.com/sponsors/Praveen-kumar625',
       'https://dsc.gg/AURORA',
       'https://github.com/Praveen-kumar625/AURORA/graphs/contributors',
     ]);
