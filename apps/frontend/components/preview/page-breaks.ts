@@ -108,7 +108,16 @@ export function collectKeepZones(container: HTMLElement): KeepZone[] {
     const bullets = Array.from(item.querySelectorAll('li'));
     if (item.getAttribute('data-resume-item') === 'split' && bullets.length >= 4) {
       // Header with the first two bullets, each bullet whole, the last two together.
-      const lead = { top: whole.top, bottom: box(bullets[1]).bottom };
+      // Plain description lines (a tech-stack or link line) are not bullets: when
+      // they lead the list, the header must still stay with the first real bullet,
+      // or the heading strands at a page foot with every bullet on the next page.
+      const firstBullet = bullets.find(
+        (bullet) => bullet.getAttribute('data-description-style') !== 'plain'
+      );
+      const lead = {
+        top: whole.top,
+        bottom: Math.max(box(bullets[1]).bottom, firstBullet ? box(firstBullet).bottom : 0),
+      };
       zones.push(lead, { top: box(bullets[bullets.length - 2]).top, bottom: whole.bottom });
       bullets.forEach((bullet) => zones.push(box(bullet)));
       leadZones.set(item, lead);

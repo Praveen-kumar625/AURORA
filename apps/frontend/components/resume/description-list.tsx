@@ -29,7 +29,11 @@ export const DescriptionList: React.FC<DescriptionListProps> = ({
         const showMarker = styles?.[index] !== 'plain';
 
         return (
-          <li key={index} className={cn('flex', showMarker && 'ml-4')}>
+          <li
+            key={index}
+            data-description-style={showMarker ? 'bullet' : 'plain'}
+            className={cn('flex', showMarker && 'ml-4')}
+          >
             {showMarker && (
               <span className={markerClassName} aria-hidden="true">
                 {marker}

@@ -160,6 +160,29 @@ describe('collectKeepZones', () => {
     expect(zones).not.toContainEqual({ top: 24, bottom: 300 });
   });
 
+  it('keeps an entry heading with its first real bullet past plain description lines', () => {
+    // Rapid Crisis shape: heading, plain tech/link lines, then two real bullets.
+    // The plain lines fit at the page foot; the bullets do not. The whole entry
+    // moves instead of stranding the heading on page one.
+    const container = layout(`
+      <div data-resume-section data-y="700,1110">
+        <h3 data-resume-section-title data-y="700,720">Projects</h3>
+        <div data-resume-item="" data-y="720,920">Earlier project</div>
+        <div data-resume-item="split" data-y="940,1110">
+          <div data-y="940,960">Rapid Crisis Response</div>
+          <ul>
+            <li data-description-style="plain" data-y="960,980">React.js, Node.js</li>
+            <li data-description-style="plain" data-y="980,1000">github.com/example</li>
+            <li data-description-style="bullet" data-y="1000,1055">Built alerts</li>
+            <li data-description-style="bullet" data-y="1055,1110">Led the team</li>
+          </ul>
+        </div>
+      </div>`);
+    const zones = collectKeepZones(container);
+    expect(zones).toContainEqual({ top: 940, bottom: 1055 }); // header through first bullet
+    expect(computePageStarts(1300, 1049, zones)).toEqual([0, 940]);
+  });
+
   it('keeps a heading over text with its first two lines, and lets the text split by line', () => {
     const container = layout(`
       <div data-resume-section data-y="0,200">

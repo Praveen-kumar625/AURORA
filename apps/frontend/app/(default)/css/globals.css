@@ -336,6 +336,13 @@
   break-after: avoid;
 }
 
+/* Plain description lines (tech stack, links) lead some entries: they are not
+   bullets, so the header stays with the first real bullet after them instead
+   of stranding at a page foot. Mirrors collectKeepZones in page-breaks.ts. */
+[data-resume-item='split'] li[data-description-style='plain'] {
+  break-after: avoid;
+}
+
 [data-resume-item='split'] li:last-child {
   break-before: avoid;
 }
