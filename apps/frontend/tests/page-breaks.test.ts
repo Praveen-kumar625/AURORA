@@ -67,6 +67,39 @@ describe('computePageStarts', () => {
   it('still moves a zone that fits on the next page whole', () => {
     expect(computePageStarts(1600, 1049, [{ top: 900, bottom: 1200 }])).toEqual([0, 900]);
   });
+
+  it('splits a near-page-tall zone instead of repeating the resume on page two', () => {
+    // The zone fits on a page of its own, but moving it whole would leave
+    // page one 300px full and start page two near the top of the resume.
+    expect(computePageStarts(1600, 1049, [{ top: 300, bottom: 1200 }])).toEqual([0, 1049]);
+  });
+
+  it('never lets cascading zones pull the cut above 65% of the page', () => {
+    const zones = [
+      { top: 200, bottom: 1050 },
+      { top: 600, bottom: 1100 },
+      { top: 850, bottom: 1150 },
+    ];
+    const starts = computePageStarts(1600, 1049, zones);
+    expect(starts[1]).toBeGreaterThanOrEqual(1049 * 0.65);
+    expect(starts).toEqual([0, 850]);
+  });
+
+  it('always advances each page by at least 65% of the page height', () => {
+    // Deterministic pseudo-random zones, many taller than a page.
+    let seed = 42;
+    const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let trial = 0; trial < 200; trial++) {
+      const zones = Array.from({ length: 12 }, () => {
+        const top = rand() * 2800;
+        return { top, bottom: top + rand() * 1600 };
+      });
+      const starts = computePageStarts(3000, 1049, zones);
+      for (let i = 1; i < starts.length; i++) {
+        expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(1049 * 0.65 - 0.5);
+      }
+    }
+  });
 });
 
 describe('collectKeepZones', () => {

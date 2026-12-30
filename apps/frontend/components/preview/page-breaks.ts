@@ -45,6 +45,11 @@ export function computePageStarts(
   let offset = 0;
   while (offset + pageHeight < contentHeight - EPSILON) {
     let cut = offset + pageHeight;
+    // A page must end at least this far down. Moving the cut above a zone
+    // that starts higher than this strands a mostly-empty page and repeats
+    // almost the whole resume on the next one, so such a zone splits at the
+    // cut instead of moving whole, however tall it is.
+    const floor = offset + pageHeight * 0.65;
     // Moving the cut above one zone can land it inside another (a heading kept
     // with its first entry), so repeat until no zone straddles it.
     let moved = true;
@@ -63,6 +68,7 @@ export function computePageStarts(
           zone.top > offset + EPSILON
         ) {
           const next = zone.lineHeight ? breakInsideLines(zone, cut) : zone.top;
+          if (next < floor - EPSILON) continue;
           if (next < cut - EPSILON) {
             cut = next;
             moved = true;

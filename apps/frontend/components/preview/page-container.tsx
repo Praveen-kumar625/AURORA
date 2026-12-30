@@ -139,6 +139,8 @@ export function PageContainer({
         {/* Content area with clipping - uses actualContentHeight to prevent content overlap */}
         <div
           className="absolute overflow-hidden"
+          data-content-offset={contentOffset}
+          data-content-end={contentEnd}
           style={{
             top: marginTopPx,
             left: marginLeftPx,
