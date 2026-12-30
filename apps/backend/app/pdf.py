@@ -1,5 +1,12 @@
 # Praveen Kumar Jayswal
-"""PDF rendering utilities using headless Chromium."""
+"""PDF rendering utilities using headless Chromium.
+
+Hosts without Chromium (e.g. Render's native Python runtime) cannot use
+this path; ``app.pdf_fallback`` renders a plain selectable-text PDF from
+the stored data instead. ``PDF_RENDERER`` picks the behaviour:
+``auto`` (default: Chromium, falling back only when no browser can start),
+``chromium`` (never fall back), or ``fallback`` (never launch a browser).
+"""
 
 from __future__ import annotations
 
@@ -16,21 +23,36 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, NoReturn, Optional, TypeVar
 from urllib.parse import urljoin, urlsplit
 
-from playwright.async_api import (
-    Browser,
-    Page,
-    PdfMargins,
-    Playwright,
-    Route,
-    WebSocketRoute,
-    async_playwright,
-)
-from playwright.async_api import (
-    Error as PlaywrightError,
-)
-from playwright.async_api import (
-    TimeoutError as PlaywrightTimeoutError,
-)
+try:
+    from playwright.async_api import (
+        Browser,
+        Page,
+        PdfMargins,
+        Playwright,
+        Route,
+        WebSocketRoute,
+        async_playwright,
+    )
+    from playwright.async_api import (
+        Error as PlaywrightError,
+    )
+    from playwright.async_api import (
+        TimeoutError as PlaywrightTimeoutError,
+    )
+except ImportError:  # pragma: no cover - exercised only without the package
+    # A trimmed native-Python deploy may drop the playwright package along
+    # with Chromium. The app must still start so the stdlib fallback in
+    # app.pdf_fallback can serve exports; every launch attempt below then
+    # raises PDFBrowserUnavailableError instead of crashing at import.
+    Browser = Page = PdfMargins = Playwright = Route = WebSocketRoute = Any  # type: ignore[assignment,misc]
+    async_playwright = None  # type: ignore[assignment]
+
+    class PlaywrightError(Exception):  # type: ignore[no-redef]
+        """Stand-in so except clauses keep working without playwright."""
+
+    class PlaywrightTimeoutError(PlaywrightError):  # type: ignore[no-redef]
+        """Stand-in so except clauses keep working without playwright."""
+
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +143,42 @@ class PDFRenderOverloadedError(PDFRenderError):
 
 class PDFRenderTimeoutError(PDFRenderError):
     """Raised when the shared export lifecycle deadline expires."""
+
+
+class PDFBrowserUnavailableError(PDFRenderError):
+    """No Chromium can start here (missing executable, libraries, or package).
+
+    Distinct from a render failure: the document and frontend may be fine,
+    this host simply has no browser. Callers with the stored resume data
+    may serve ``app.pdf_fallback`` instead of failing the export.
+    """
+
+
+_PDF_RENDERER_MODES = ("auto", "chromium", "fallback")
+
+
+def pdf_renderer_mode() -> str:
+    """``PDF_RENDERER`` env: auto (default), chromium, or fallback.
+
+    Read on every call so a host can flip it without code changes and
+    tests can set it per case. An unknown value warns and means auto --
+    a typo must not silently change which document a user downloads.
+    """
+    raw = os.environ.get("PDF_RENDERER", "auto").strip().lower()
+    if raw in _PDF_RENDERER_MODES:
+        return raw
+    logger.warning("Invalid PDF_RENDERER %r; using auto", raw)
+    return "auto"
+
+
+def _require_playwright() -> Any:
+    """The async_playwright factory, or the unavailable-browser error."""
+    if async_playwright is None:
+        raise PDFBrowserUnavailableError(
+            "Playwright is not installed on this host, so Chromium PDF "
+            "rendering is unavailable."
+        )
+    return async_playwright
 
 
 class _PDFDeadlineExceeded(TimeoutError):
@@ -276,7 +334,7 @@ async def _replace_disconnected_browser(
             _playwright = None
 
         new_playwright = await _await_before_deadline(
-            async_playwright().start(), work_deadline, "Playwright startup"
+            _require_playwright()().start(), work_deadline, "Playwright startup"
         )
         try:
             new_browser = await _await_before_deadline(
@@ -388,7 +446,7 @@ async def _launch_browser(playwright: Playwright) -> Browser:
             raise
         fallback_executable = _find_chromium_executable()
         if not fallback_executable:
-            raise PDFRenderError(
+            raise PDFBrowserUnavailableError(
                 "Playwright browser executable is missing, and no system Chrome/Edge "
                 "installation was found. Install Playwright browsers or install Chrome/Edge."
             ) from e
@@ -729,7 +787,9 @@ def _render_resume_pdf_sync(
         cleanup_reserve = min(_PDF_CLEANUP_RESERVE_SECONDS, remaining / 2)
         work_deadline = total_deadline - cleanup_reserve
         playwright = await _await_before_deadline(
-            async_playwright().start(), work_deadline, "threaded Playwright startup"
+            _require_playwright()().start(),
+            work_deadline,
+            "threaded Playwright startup",
         )
         browser: Browser | None = None
         try:
@@ -785,14 +845,14 @@ def _raise_playwright_error(error: PlaywrightError, url: str) -> NoReturn:
     if "Executable doesn't exist" in error_msg:
         exe = sys.executable.replace("\\", "/")
         command = f"{exe} -m playwright install chromium"
-        raise PDFRenderError(
+        raise PDFBrowserUnavailableError(
             "Playwright browser executable is missing or out of date. "
             "Command shown for reference; quote the path if it contains spaces: "
             f"{command}"
         ) from error
     if "Host system is missing dependencies" in error_msg:
         logger.error("Chromium system dependencies are missing: %s", error_msg)
-        raise PDFRenderError(
+        raise PDFBrowserUnavailableError(
             "Chromium cannot start because system libraries are missing. Run "
             "`playwright install-deps chromium` (Linux, may need sudo), then retry."
         ) from error

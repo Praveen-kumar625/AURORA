@@ -42,7 +42,18 @@ from app.database import (
     ResumeNotFoundError,
     db,
 )
-from app.pdf import PRINT_ERROR_SELECTOR, PDFRenderError, render_resume_pdf
+from app.pdf import (
+    PRINT_ERROR_SELECTOR,
+    PDFBrowserUnavailableError,
+    PDFRenderError,
+    pdf_renderer_mode,
+    render_resume_pdf,
+)
+from app.pdf_fallback import (
+    extract_resume_data,
+    render_cover_letter_pdf_fallback,
+    render_resume_pdf_fallback,
+)
 from app.preview import (
     PreviewBusyError,
     PreviewClaim,
@@ -239,6 +250,70 @@ def _has_renderable_resume_data(resume: dict[str, Any]) -> bool:
         return isinstance(json.loads(resume.get("content") or ""), dict)
     except ValueError:
         return False
+
+
+def _pdf_download(pdf_bytes: bytes, filename: str, renderer: str) -> Response:
+    """PDF attachment naming its renderer, so a plain fallback is never silent.
+
+    ``renderer`` is ``chromium`` (exact template layout) or ``fallback``
+    (plain single-column text layout from app.pdf_fallback, used on hosts
+    with no Chromium such as Render's native Python runtime).
+    """
+    headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "X-Aurora-PDF-Renderer": renderer,
+    }
+    return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
+
+
+async def _render_pdf_with_fallback(
+    *,
+    url: str,
+    page_size: str,
+    selector: str | None,
+    margins: dict[str, Any] | None,
+    fallback: Any,
+) -> tuple[bytes, str]:
+    """Chromium print render, with the stdlib fallback when no browser exists.
+
+    ``fallback`` is a zero-argument callable returning fallback PDF bytes,
+    or ``None`` when the stored data cannot build one. ``PDF_RENDERER``
+    selects: ``fallback`` never launches a browser (Render native Python),
+    ``chromium`` never falls back, ``auto`` falls back only when Chromium
+    cannot start -- a frontend/print-page failure still surfaces as 503,
+    because silently serving a plainer document would hide a real outage.
+    Returns (pdf_bytes, renderer_name).
+    """
+    mode = pdf_renderer_mode()
+    if mode == "fallback":
+        if fallback is None:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "PDF export is set to the fallback renderer "
+                    "(PDF_RENDERER=fallback) but this resume has no "
+                    "structured data to build a PDF from."
+                ),
+            )
+        return fallback(), "fallback"
+    try:
+        if selector is None:
+            pdf_bytes = await render_resume_pdf(url, page_size, margins=margins)
+        else:
+            pdf_bytes = await render_resume_pdf(url, page_size, selector=selector)
+    except PDFBrowserUnavailableError as e:
+        if mode == "chromium" or fallback is None:
+            raise HTTPException(status_code=503, detail=str(e))
+        logger.warning(
+            "Chromium unavailable for PDF export (%s); serving the plain "
+            "fallback layout. Set PDF_RENDERER=fallback to skip the "
+            "browser launch attempt on this host.",
+            e,
+        )
+        return fallback(), "fallback"
+    except PDFRenderError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    return pdf_bytes, "chromium"
 
 
 def _validate_upload_type(file: UploadFile) -> None:
@@ -1439,7 +1514,9 @@ async def download_resume_pdf(
     resume_id: str,
     print_settings: Annotated[PrintSettings, Query()],
 ) -> Response:
-    """Generate a PDF for a resume using headless Chromium.
+    """Generate a PDF for a resume (headless Chromium, or the plain
+    selectable-text fallback on hosts with no Chromium; see PDF_RENDERER).
+    The response header X-Aurora-PDF-Renderer names which one ran.
 
     Takes the print settings (``PrintSettings``) as query parameters:
     - template: swiss-single, swiss-two-column, modern, modern-two-column, latex, clean, vivid,
@@ -1480,16 +1557,30 @@ async def download_resume_pdf(
         "left": print_settings.marginLeft,
     }
 
-    # Render PDF with margins applied to every page
-    try:
-        pdf_bytes = await render_resume_pdf(
-            url, print_settings.pageSize, margins=pdf_margins
+    # Render PDF with margins applied to every page. On a host with no
+    # Chromium (Render native Python) the fallback builds a plain
+    # selectable-text PDF from the stored data instead of failing; the
+    # template/spacing/font settings only apply to the Chromium layout.
+    resume_data = extract_resume_data(resume)
+    fallback = (
+        (
+            lambda: render_resume_pdf_fallback(
+                resume_data,
+                page_size=print_settings.pageSize,
+                margins=pdf_margins,
+            )
         )
-    except PDFRenderError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-
-    headers = {"Content-Disposition": f'attachment; filename="resume_{resume_id}.pdf"'}
-    return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
+        if resume_data is not None
+        else None
+    )
+    pdf_bytes, renderer = await _render_pdf_with_fallback(
+        url=url,
+        page_size=print_settings.pageSize,
+        selector=None,
+        margins=pdf_margins,
+        fallback=fallback,
+    )
+    return _pdf_download(pdf_bytes, f"resume_{resume_id}.pdf", renderer)
 
 
 @router.delete("/{resume_id}")
@@ -2039,7 +2130,8 @@ async def download_cover_letter_pdf(
     pageSize: str = Query("A4", pattern="^(A4|LETTER)$"),
     lang: str | None = Query(None, pattern="^[a-z]{2}(-[A-Z]{2})?$"),
 ) -> Response:
-    """Generate a PDF for a cover letter using headless Chromium.
+    """Generate a PDF for a cover letter (headless Chromium, or the plain
+    selectable-text fallback on hosts with no Chromium; see PDF_RENDERER).
 
     Args:
         resume_id: The ID of the resume containing the cover letter
@@ -2061,15 +2153,16 @@ async def download_cover_letter_pdf(
     if lang:
         url = f"{url}&lang={lang}"
 
-    # Render PDF with cover letter selector
-    try:
-        pdf_bytes = await render_resume_pdf(
-            url, pageSize, selector=f".cover-letter-print, {PRINT_ERROR_SELECTOR}"
-        )
-    except PDFRenderError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-
-    headers = {
-        "Content-Disposition": f'attachment; filename="cover_letter_{resume_id}.pdf"'
-    }
-    return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
+    # Render PDF with cover letter selector; same no-Chromium fallback as
+    # the resume download, built from the stored letter text.
+    resume_data = extract_resume_data(resume)
+    pdf_bytes, renderer = await _render_pdf_with_fallback(
+        url=url,
+        page_size=pageSize,
+        selector=f".cover-letter-print, {PRINT_ERROR_SELECTOR}",
+        margins=None,
+        fallback=lambda: render_cover_letter_pdf_fallback(
+            cover_letter, resume_data, page_size=pageSize
+        ),
+    )
+    return _pdf_download(pdf_bytes, f"cover_letter_{resume_id}.pdf", renderer)

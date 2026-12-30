@@ -51,7 +51,12 @@ export default function Hero() {
         fill="none"
       >
         <path d="M20 440 A440 440 0 0 1 900 440" stroke="#C9A86A" strokeWidth="1.5" />
-        <path d="M90 440 A370 370 0 0 1 830 440" stroke="#C9A86A" strokeOpacity="0.35" strokeWidth="1" />
+        <path
+          d="M90 440 A370 370 0 0 1 830 440"
+          stroke="#C9A86A"
+          strokeOpacity="0.35"
+          strokeWidth="1"
+        />
       </svg>
       <div
         aria-hidden="true"
@@ -64,13 +69,19 @@ export default function Hero() {
           className="font-[family-name:var(--font-fraunces)] text-[clamp(56px,14vw,120px)] font-medium uppercase leading-[0.94] tracking-[-0.015em]"
         >
           <span className="block overflow-hidden pb-[0.06em]">
-            <span data-hero-line className="block">{t('home.brandLine1')}</span>
+            <span data-hero-line className="block">
+              {t('home.brandLine1')}
+            </span>
           </span>
           <span className="block overflow-hidden pb-[0.06em]">
-            <span data-hero-line className="block">Resume</span>
+            <span data-hero-line className="block">
+              Resume
+            </span>
           </span>
           <span className="block overflow-hidden pb-[0.08em]">
-            <span data-hero-line className="block">Hunter</span>
+            <span data-hero-line className="block">
+              Hunter
+            </span>
           </span>
         </h1>
 
@@ -104,7 +115,12 @@ export default function Hero() {
         <div className="mt-10 flex flex-col items-center">
           <ul className="flex flex-wrap items-start justify-center gap-x-7">
             <li data-hero-link data-hero-fade className="flex flex-col items-center">
-              <a href={COMMUNITY_LINKS.follow} target="_blank" rel="noopener noreferrer" className={QUIET}>
+              <a
+                href={COMMUNITY_LINKS.follow}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={QUIET}
+              >
                 <UserPlus aria-hidden="true" className="size-4 shrink-0" />
                 {t('community.follow')}
               </a>
@@ -113,7 +129,12 @@ export default function Hero() {
               </span>
             </li>
             <li data-hero-link data-hero-fade>
-              <a href={COMMUNITY_LINKS.sponsor} target="_blank" rel="noopener noreferrer" className={QUIET}>
+              <a
+                href={COMMUNITY_LINKS.sponsor}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={QUIET}
+              >
                 <HandHeart aria-hidden="true" className="size-4 shrink-0" />
                 {t('community.sponsor')}
               </a>

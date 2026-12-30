@@ -13,21 +13,40 @@ const css = fs.readFileSync(
   'utf8'
 );
 
+// Praveen's ivory/navy hero intentionally sits outside the Swiss home frame:
+// GSAP stages the heading lines, pill CTAs, and quiet community links, with
+// data-hero-fade hooks as the reduced-motion fallback. The matching Swiss
+// exception is pinned, count for count, in tests/swiss-guard.allowlist.json.
 describe('Hero entrance', () => {
-  it('staggers the heading and the CTA row, and nothing finer', () => {
-    render(<Hero />);
-    const links = screen.getAllByRole('link');
-    expect(screen.getByRole('heading', { level: 1 })).toHaveClass('hero-enter');
-    expect(links[0].parentElement).toHaveClass('hero-enter', 'hero-enter-delay-2');
-    for (const link of links) expect(link.className).not.toContain('hero-enter');
+  it('stages the heading lines, CTA buttons, and community links for GSAP', () => {
+    const { container } = render(<Hero />);
+    const lines = container.querySelectorAll('[data-hero-line]');
+    expect([...lines].map((line) => line.textContent)).toEqual([
+      'home.brandLine1',
+      'Resume',
+      'Hunter',
+    ]);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAttribute('data-hero-fade');
+    expect(container.querySelectorAll('[data-hero-button]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-hero-link]')).toHaveLength(3);
+    // Heading + 2 buttons + 3 community entries fade under reduced motion.
+    expect(container.querySelectorAll('[data-hero-fade]')).toHaveLength(6);
+    for (const link of screen.getAllByRole('link')) {
+      expect(link.className).not.toContain('hero-enter');
+    }
   });
 
-  it('links the Docs button to the docs section in a new tab', () => {
+  it('links GitHub to the repo in a new tab and Launch App to the dashboard', () => {
     render(<Hero />);
-    const docs = screen.getByRole('link', { name: 'home.docs' });
-    expect(docs).toHaveAttribute('href', 'https://resumematcher.fyi/docs/');
-    expect(docs).toHaveAttribute('target', '_blank');
-    expect(docs).toHaveAttribute('rel', 'noopener noreferrer');
+    const github = screen.getByRole('link', { name: 'GitHub' });
+    expect(github).toHaveAttribute('href', 'https://github.com/Praveen-kumar625/AURORA');
+    expect(github).toHaveAttribute('target', '_blank');
+    expect(github).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByRole('link', { name: 'home.launchApp' })).toHaveAttribute(
+      'href',
+      '/dashboard'
+    );
+    expect(screen.queryByRole('link', { name: 'home.docs' })).toBeNull();
   });
 
   it('adds a quiet row of community links under the buttons, with Launch App still the only primary', () => {
@@ -37,43 +56,39 @@ describe('Hero entrance', () => {
     expect(follow).toHaveAttribute('href', 'https://github.com/Praveen-kumar625');
     expect(screen.getByRole('link', { name: 'community.sponsor' })).toHaveAttribute(
       'href',
-      'https://github.com/sponsors/Praveen'
+      'https://github.com/sponsors/Praveen-kumar625'
     );
     expect(screen.getByRole('link', { name: 'community.discord' })).toHaveAttribute(
       'href',
       'https://dsc.gg/AURORA'
     );
-    // The row follows the button row, and its links are quiet text (steel, not a button fill).
+    expect(screen.getByText('Praveen Kumar Jayswal')).toBeInTheDocument();
+    // The row follows the button row, and its links are quiet text, not a button fill.
     expect(launch.parentElement!.compareDocumentPosition(follow)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING
     );
-    expect(follow).toHaveClass('text-steel');
-    expect(launch).toHaveClass('key-primary');
-    expect(follow).not.toHaveClass('key-primary');
+    expect(follow).toHaveClass('text-[#5B6B7F]');
+    expect(follow).not.toHaveClass('bg-[#0A2540]', 'rounded-full');
+    expect(launch).toHaveClass('bg-[#0A2540]', 'text-[#FAF7F0]', 'rounded-full');
   });
 
-  it('sits on plain Canvas', () => {
+  it('sits on ivory with navy text and the golden sunrise arc', () => {
     const { container } = render(<Hero />);
-    expect(container.firstChild).toHaveClass('relative', 'isolate', 'bg-canvas');
-    expect(container.firstChild).not.toHaveClass('bg-blueprint');
+    expect(container.firstChild).toHaveClass(
+      'relative',
+      'isolate',
+      'bg-[#FAF7F0]',
+      'text-[#0A2540]'
+    );
+    expect(container.firstChild).not.toHaveClass('bg-canvas', 'bg-blueprint');
+    expect(container.querySelector('svg path')).toHaveAttribute('stroke', '#C9A86A');
   });
 
-  it('keeps the xl shadow, which only the home hero frame carries', () => {
+  it('gives the primary CTA its soft navy shadow, not the Swiss hero-frame shadow', () => {
     const { container } = render(<Hero />);
-    const frame = container.querySelector('.shadow-sw-xl');
-    expect(frame).not.toBeNull();
-    expect(frame!.className).not.toMatch(/shadow-sw-(?:nested|default|lg)/);
-  });
-
-  it('defines the one-shot expo keyframes in CSS and switches them off for reduced motion', () => {
-    expect(css).toMatch(
-      /\.hero-enter\s*\{\s*animation:\s*hero-enter 300ms cubic-bezier\(0\.16, 1, 0\.3, 1\) both;/
-    );
-    expect(css).toMatch(/\.hero-enter-delay-2\s*\{\s*animation-delay:\s*120ms;/);
-    expect(css).not.toContain('hero-enter-delay-1');
-    expect(css).toMatch(
-      /prefers-reduced-motion: reduce\)\s*\{\s*\.hero-enter\s*\{\s*animation:\s*none;/
-    );
+    const launch = screen.getByRole('link', { name: 'home.launchApp' });
+    expect(launch.className).toContain('shadow-[0_18px_40px_-18px_rgba(10,37,64,0.45)]');
+    expect(container.querySelector('.shadow-sw-xl')).toBeNull();
   });
 
   it('no longer pulls in tw-animate-css', () => {

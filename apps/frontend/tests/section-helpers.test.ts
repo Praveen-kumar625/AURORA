@@ -135,3 +135,20 @@ describe('getSortedSections duplicate metadata', () => {
     expect(sorted.map((s) => s.id)).toEqual(DEFAULT_SECTION_META.map((s) => s.id));
   });
 });
+
+describe('stored tailored resume shape (live regression fixture)', () => {
+  it('renders each stored section once; empty raw sectionMeta falls back once', () => {
+    // Shape fetched live 30 Dec 2026: processed sectionMeta has exactly the
+    // six defaults (no duplicates); raw content sectionMeta is [].
+    const stored = DEFAULT_SECTION_META.map((s) => ({ ...s }));
+    expect(getSortedSections(resume(stored)).map((s) => s.key)).toEqual([
+      'personalInfo',
+      'summary',
+      'workExperience',
+      'education',
+      'personalProjects',
+      'additional',
+    ]);
+    expect(getSortedSections(resume([])).map((s) => s.key)).toEqual(stored.map((s) => s.key));
+  });
+});

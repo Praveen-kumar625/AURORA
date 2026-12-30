@@ -1,1 +1,12 @@
-{}
+{
+  "components/home/hero.tsx": {
+    "gradient": 1,
+    "motion-import": 1,
+    "physical-side": 2,
+    "radius": 2,
+    "raw-colour": 17,
+    "soft-shadow": 1,
+    "spacing": 2,
+    "type-size": 2
+  }
+}

@@ -216,7 +216,7 @@ async def test_single_column_academic_cv_over_three_pages_is_not_multi_column(
 
 
 @pytest.mark.parametrize("name", ["swiss-single-academic-3p", "clean-academic-3p"])
-async def test_academic_appointments_on_a_real_render_count_as_experience(
+async def test_academic_appointments_on_a_generated_cv_count_as_experience(
     name: str,
 ) -> None:
     report = await parse_check_bytes(fixture(name), f"{name}.pdf", source="render")
@@ -260,7 +260,7 @@ async def test_two_column_template_over_three_pages_is_still_detected() -> None:
         ("modern-two-column", "fail"),
     ],
 )
-async def test_multi_column_on_real_renders(name: str, status: str) -> None:
+async def test_multi_column_on_generated_layouts(name: str, status: str) -> None:
     report = await parse_check_bytes(render(name), f"{name}.pdf")
     assert _status(report.checks, "multi_column") == status
     assert report.extractability == "full"
@@ -280,9 +280,10 @@ async def test_two_column_render_scrambles_reading_order() -> None:
 
 
 async def test_modern_deedy_render_is_single_column_and_extracts_cleanly() -> None:
-    # Real render of john_doe(): the roles and institutions are uppercase text, not
-    # font small caps (which reach the text layer as private-use glyphs, as in clean),
-    # the pipes are real text, and the read order is high.
+    # Generated modern-deedy layout of john_doe(): the roles and institutions are
+    # uppercase text, not font small caps (which reach the text layer as
+    # private-use glyphs, as in clean), the pipes are real text, and the read
+    # order is high.
     report = await parse_check_bytes(
         render("modern-deedy"),
         "d.pdf",
@@ -301,10 +302,10 @@ async def test_modern_deedy_render_is_single_column_and_extracts_cleanly() -> No
 
 
 async def test_vivid_render_extracts_without_small_caps_or_opacity_losses() -> None:
-    # Real render of john_doe(). Section titles and roles are uppercase text, not font
-    # small caps (private-use glyphs in the text layer, "Snior Softwar Enginr"), and the
-    # surname is a solid tint, not opacity (a transparency group the extraction skips).
-    # Still two columns, so multi_column fails as the template expects; the score is
+    # Generated vivid layout of john_doe(). Section titles and roles are uppercase
+    # text, not font small caps (private-use glyphs in the text layer, as in
+    # clean), and the name is plain text, not an opacity tint. Still two
+    # columns, so multi_column fails as the template expects; the score is
     # capped there rather than dragged down by garbled glyphs and an image.
     report = await parse_check_bytes(
         render("vivid"),
@@ -326,7 +327,8 @@ async def test_vivid_render_extracts_without_small_caps_or_opacity_losses() -> N
 
 
 async def test_sparse_sidebar_still_counts_as_two_columns() -> None:
-    # A short skills sidebar covers little of the page but still interleaves.
+    # A short education/skills/links sidebar covers little of the page but
+    # still interleaves with the main column in extraction order.
     report = await parse_check_bytes(
         fixture("swiss-two-column-sparse"),
         "a.pdf",
@@ -339,7 +341,7 @@ async def test_sparse_sidebar_still_counts_as_two_columns() -> None:
 
 
 async def test_small_caps_glyphs_are_flagged_and_not_matched_elsewhere() -> None:
-    # The clean template's small-caps titles encode "e" as U+F765, so
+    # The generated clean layout's small-caps titles encode "e" as U+F765, so
     # "Senior Software Engineer" in the header must not stand in for the job title.
     report = await parse_check_bytes(
         fixture("clean-small-caps"), "c.pdf", source="render", resume_data=john_doe()
@@ -352,9 +354,9 @@ async def test_small_caps_glyphs_are_flagged_and_not_matched_elsewhere() -> None
 
 
 async def test_vivid_single_render_is_fully_parseable_and_in_order() -> None:
-    # A real Chromium render of john_doe() with the vivid-single template. Small caps
-    # and an opacity tint would put private-use glyphs or an unread "image" in the
-    # text layer; the single column must not be flagged as columns either.
+    # Generated vivid-single layout of john_doe(): uppercase text and a plain
+    # name put no private-use glyphs or unread "image" in the text layer, and
+    # the single column must not be flagged as columns either.
     report = await parse_check_bytes(
         fixture("vivid-single"),
         "v.pdf",
@@ -391,7 +393,8 @@ async def test_roundtrip_uses_the_template_contact_order() -> None:
 
 
 async def test_roundtrip_checks_header_links() -> None:
-    # The render shows "linkedin.com/in/johndoe , github.com/johndoe".
+    # The generated single-column header shows
+    # "linkedin.com/in/johndoe , github.com/johndoe".
     data = john_doe()
     data["personalInfo"]["linkedin"] = "www.linkedin.com/in/johndoe"
     data["personalInfo"]["github"] = "github.com/johndoe"
@@ -434,8 +437,8 @@ def test_roundtrip_links_follow_template_display_and_order() -> None:
 
 
 def test_roundtrip_reads_entry_rows_left_column_first() -> None:
-    # The render's "title | dates" over "company | location" rows read title,
-    # company, dates, location.
+    # The generated single-column entry reads title, company, dates, location,
+    # the order the round trip expects for swiss-single.
     data = john_doe()
     for entry in data["workExperience"]:
         entry["location"] = "San Francisco, CA"

@@ -1,0 +1,59 @@
+# Praveen Kumar Jayswal
+# Render Blueprint: AURORA backend on Render's native Python runtime.
+#
+# Native Python has no Chromium and no apt, so the template-exact PDF
+# renderer (app/pdf.py) cannot run here. PDF_RENDERER=fallback makes PDF
+# export use the stdlib selectable-text renderer (app/pdf_fallback.py)
+# instead: plain single-column layout, real text layer, no browser launch.
+# For template-exact PDFs, deploy Dockerfile.backend as a Docker service
+# instead (see docs/render-deploy.md). The root Dockerfile (frontend +
+# backend in one image) is unchanged and still the local/self-host path.
+#
+# Values marked sync: false are prompted for when the blueprint is created
+# and never stored in this repo. See docs/render-deploy.md for what each
+# one must be -- especially ALLOWED_HOSTS, without which the host guard
+# rejects every request including Render's health check.
+services:
+  - type: web
+    name: aurora-backend
+    runtime: python
+    rootDir: apps/backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # Render injects $PORT; the app must bind it on 0.0.0.0.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    envVars:
+      # pyproject.toml requires Python >= 3.14. If Render rejects this
+      # exact patch, set any available 3.14.x in the dashboard instead.
+      - key: PYTHON_VERSION
+        value: 3.14.11
+      # No Chromium on native Python: serve the fallback PDF layout.
+      - key: PDF_RENDERER
+        value: fallback
+      # Public host: block LLM base URLs pointing at private/metadata
+      # addresses (app/endpoint_policy.py).
+      - key: AURORA_HOSTED_MODE
+        value: "1"
+      # Exact backend hostname, e.g. aurora-backend.onrender.com
+      # (comma-separated for more). Required: see docs/render-deploy.md.
+      - key: ALLOWED_HOSTS
+        sync: false
+      # Frontend origin, e.g. https://your-frontend.vercel.app
+      - key: FRONTEND_BASE_URL
+        sync: false
+      # PostgreSQL connection string. Without it the app uses SQLite in
+      # the service filesystem, which Render wipes on every deploy/restart
+      # on the free plan -- resumes would not survive.
+      - key: DATABASE_URL
+        sync: false
+      # Shared secret matching the frontend's AURORA_ACCESS_TOKEN
+      # (docs/production-gates.md). Strongly recommended on a public host.
+      - key: AURORA_ACCESS_TOKEN
+        sync: false
+      - key: LLM_PROVIDER
+        value: openai
+      - key: LLM_MODEL
+        sync: false
+      - key: LLM_API_KEY
+        sync: false

@@ -1,0 +1,86 @@
+# Praveen Kumar Jayswal
+# AURORA backend-only image with Chromium, for hosts that run Docker
+# (e.g. a Render Docker web service) while the frontend lives elsewhere
+# (e.g. Vercel). This keeps template-exact PDF export: headless Chromium
+# renders the frontend print page, exactly like the root Dockerfile.
+#
+# Build from the repository root (the build context must contain apps/):
+#   docker build -f Dockerfile.backend -t aurora-backend .
+#   docker run -p 8000:8000 -e FRONTEND_BASE_URL=https://your-frontend.example aurora-backend
+#
+# The root Dockerfile (frontend + backend, single port) is unchanged and
+# remains the local/self-host image. For Render's native Python runtime
+# (no Chromium), use render.yaml instead; PDF export then uses the plain
+# selectable-text fallback (app/pdf_fallback.py).
+FROM python:3.14-slim-bookworm
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    IN_CONTAINER=1 \
+    # Chromium is installed below; auto = Chromium first, stdlib fallback
+    # only if the browser cannot start.
+    PDF_RENDERER=auto
+
+# System dependencies: curl for the health check, Chromium + its libraries
+# for PDF export, CJK fonts for Chinese/Japanese/Korean print pages.
+# Same package set as the root Dockerfile's final stage.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+    && apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    libnss3 \
+    libnspr4 \
+    libatk1.0-0 \
+    libatk-bridge2.0-0 \
+    libcups2 \
+    libdrm2 \
+    libxkbcommon0 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxfixes3 \
+    libxrandr2 \
+    libgbm1 \
+    libasound2 \
+    libpango-1.0-0 \
+    libcairo2 \
+    libatspi2.0-0 \
+    libgtk-3-0 \
+    chromium \
+    fonts-noto-cjk \
+    && chromium --version \
+    # Fail the build if the security mirror served a Chromium without the
+    # CVE-2026-118306 fix (same guard as the root Dockerfile).
+    && chromium_version="$(dpkg-query -W -f='${Version}' chromium)" \
+    && if ! dpkg --compare-versions "$chromium_version" ge 156.0.8078.73; then \
+        echo "chromium $chromium_version lacks the CVE-2026-118306 fix (156.0.8078.73)" >&2; \
+        exit 1; \
+    fi
+
+# Python dependencies, pinned and hash-checked (same lock as root image).
+WORKDIR /app/backend
+COPY apps/backend/pyproject.toml apps/backend/requirements-lock.txt /app/backend/
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --require-hashes --no-deps -r requirements-lock.txt \
+    && pip check
+
+COPY apps/backend/app /app/backend/app
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --no-deps --no-build-isolation . \
+    && pip check
+
+RUN mkdir -p /app/backend/data \
+    && useradd -m -u 1000 appuser \
+    && chown -R appuser:appuser /app
+USER appuser
+
+# Render (and similar hosts) inject $PORT; default 8000 for local runs.
+EXPOSE 8000
+VOLUME ["/app/backend/data"]
+
+HEALTHCHECK --interval=10s --timeout=10s --start-period=30s --retries=5 \
+    CMD curl -f "http://127.0.0.1:${PORT:-8000}/api/v1/health" || exit 1
+
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
