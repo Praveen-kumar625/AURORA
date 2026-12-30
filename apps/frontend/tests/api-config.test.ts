@@ -157,31 +157,33 @@ describe('feature config API', () => {
 });
 
 describe('updateLlmConfig error surfacing', () => {
-  it('exposes a structured 422 detail as a code, with a readable message', async () => {
-    const detail = { code: 'missing_base_url', field: 'api_base', missing: ['api_base'] };
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ detail }), { status: 422 }))
-    );
-
+  // Guest mode: config is saved in the browser, so validation that used to
+  // come back as a structured 422 is raised locally with the same codes.
+  it('exposes a missing Base URL as a coded LlmConfigError', async () => {
+    localStorage.clear();
     await expect(updateLlmConfig({ provider: 'azure_foundry' })).rejects.toMatchObject({
       name: 'LlmConfigError',
       code: 'missing_base_url',
-      message: 'Failed to update LLM config (status 422).',
     });
-
-    vi.unstubAllGlobals();
   });
 
-  it('still passes a plain string detail through unchanged', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ detail: 'plain failure' }), { status: 400 }))
-    );
-
-    await expect(updateLlmConfig({ provider: 'openai' })).rejects.toThrow('plain failure');
-
-    vi.unstubAllGlobals();
+  it('saves to browser storage without any network call', async () => {
+    localStorage.clear();
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const saved = await updateLlmConfig({
+        provider: 'openai',
+        model: 'gpt-4o',
+        api_key: 'sk-browser-only',
+      });
+      expect(saved.provider).toBe('openai');
+      expect(saved.api_key).toBe('');
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(localStorage.getItem('aurora:guest:v1')).toContain('sk-browser-only');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

@@ -35,6 +35,11 @@ services:
       # addresses (app/endpoint_policy.py).
       - key: AURORA_HOSTED_MODE
         value: "1"
+      # Public guest mode: BYOK key arrives per-request from the visitor's
+      # browser and is never stored; resumes live in the browser; shared
+      # DB-backed routes are blocked. No DATABASE_URL or LLM_API_KEY needed.
+      - key: AURORA_GUEST_MODE
+        value: "1"
       # Exact backend hostname, e.g. aurora-backend.onrender.com
       # (comma-separated for more). Required: see docs/render-deploy.md.
       - key: ALLOWED_HOSTS

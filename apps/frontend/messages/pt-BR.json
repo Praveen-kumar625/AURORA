@@ -1236,7 +1236,7 @@
     "sectionsNav": "Seções de configurações",
     "yourData": "Seus dados",
     "notes": {
-      "llm": "As chaves ficam salvas criptografadas no banco de dados do app, uma por provedor, então trocar de provedor mantém as outras. Um provedor por assinatura usa seu plano do Claude ou do ChatGPT em vez de uma chave.",
+      "llm": "As chaves ficam salvas apenas neste navegador, uma por provedor, então trocar de provedor mantém as outras. Elas são enviadas com cada solicitação e nunca ficam guardadas no servidor. Um provedor por assinatura usa seu plano do Claude ou do ChatGPT em vez de uma chave.",
       "content": "Os interruptores definem o que é escrito automaticamente quando um currículo personalizado é salvo. O que estiver desligado ainda pode ser gerado no editor.",
       "language": "O idioma da interface muda os textos do app. O idioma do conteúdo é aquele em que a IA escreve currículos, cartas e mensagens."
     },

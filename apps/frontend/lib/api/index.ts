@@ -46,6 +46,21 @@ export {
   type ResumeWizardTurnResponse,
 } from './resume-wizard';
 
+// Guest operations (stateless endpoints; data + BYOK key stay in the browser)
+export {
+  guestParseResume,
+  guestTailor,
+  guestAts,
+  guestPdf,
+  guestLlmTest,
+  type GuestParseResult,
+  type GuestTailorInput,
+  type GuestTailorResult,
+  type GuestAtsResult,
+  type GuestPdfInput,
+  type GuestLlmTestResult,
+} from './guest';
+
 // Config operations
 export {
   fetchLlmConfig,

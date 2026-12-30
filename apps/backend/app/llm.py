@@ -8,11 +8,11 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable
-from contextvars import ContextVar
+from collections.abc import Callable, Mapping
+from contextvars import ContextVar, Token
 from functools import cache
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, field_validator
@@ -166,6 +166,220 @@ class LLMConfig(BaseModel):
     @classmethod
     def _normalize_provider(cls, value: Any) -> Any:
         return normalize_provider(value)
+
+    def __repr__(self) -> str:
+        """Config repr with the key masked, so logs never carry it."""
+        return (
+            f"LLMConfig(provider={self.provider!r}, model={self.model!r}, "
+            f"api_key={'<redacted>' if self.api_key else ''!r}, "
+            f"api_base={self.api_base!r}, api_version={self.api_version!r}, "
+            f"reasoning_effort={self.reasoning_effort!r}, "
+            f"endpoint_confirmed={self.endpoint_confirmed!r})"
+        )
+
+    __str__ = __repr__
+
+
+# ---------------------------------------------------------------------------
+# Per-request BYOK configuration (public guest mode)
+#
+# A caller may bring their own provider/model/key/Base URL in
+# ``x-aurora-llm-*`` headers. The middleware in app/guest_mode.py parses them
+# into an LLMConfig held only in this context variable for the life of the
+# request: it is never written to config.json, the database, the Router
+# cache, or any log. ``get_llm_config`` prefers it and never fills a missing
+# field from the operator's env/stored config; in guest mode there is no
+# env/stored fallback at all.
+# ---------------------------------------------------------------------------
+
+REQUEST_LLM_PROVIDER_HEADER = "x-aurora-llm-provider"
+REQUEST_LLM_MODEL_HEADER = "x-aurora-llm-model"
+REQUEST_LLM_API_KEY_HEADER = "x-aurora-llm-api-key"
+REQUEST_LLM_API_BASE_HEADER = "x-aurora-llm-api-base"
+#: Optional; the four headers above are the BYOK set itself.
+REQUEST_LLM_REASONING_EFFORT_HEADER = "x-aurora-llm-reasoning-effort"
+REQUEST_LLM_HEADERS: tuple[str, ...] = (
+    REQUEST_LLM_PROVIDER_HEADER,
+    REQUEST_LLM_MODEL_HEADER,
+    REQUEST_LLM_API_KEY_HEADER,
+    REQUEST_LLM_API_BASE_HEADER,
+)
+
+#: Providers a caller may name per request. ``agent`` makes no model calls,
+#: and ``chatgpt``/``claude_cli`` would spend the operator's signed-in plan
+#: or local CLI, so none of them is a bring-your-own-key provider.
+REQUEST_LLM_PROVIDERS: frozenset[str] = frozenset(
+    {
+        "openai",
+        "openai_compatible",
+        "azure_foundry",
+        "anthropic",
+        "openrouter",
+        "gemini",
+        "deepseek",
+        "groq",
+        "ollama",
+    }
+)
+#: Providers that commonly run without a key (a server the caller runs).
+_REQUEST_LLM_KEYLESS_PROVIDERS: frozenset[str] = frozenset(
+    {"ollama", "openai_compatible"}
+)
+
+_request_llm_config: ContextVar[LLMConfig | None] = ContextVar(
+    "aurora_request_llm_config", default=None
+)
+#: Why the BYOK headers on this request could not be used, when they were
+#: present but incomplete/invalid. Held (instead of refusing at the edge) so
+#: routes that call no model — status, guest PDF/ATS — still answer when a
+#: browser sends a half-configured provider on every call; the first code
+#: that actually needs a model surfaces it via ``get_llm_config``.
+_request_llm_config_error: ContextVar["RequestLLMConfigError | None"] = ContextVar(
+    "aurora_request_llm_config_error", default=None
+)
+
+
+class RequestLLMConfigError(ValueError):
+    """The ``x-aurora-llm-*`` headers are incomplete or invalid.
+
+    Carries header names only, never header values, so it is safe to return
+    to the caller and to log.
+    """
+
+    code = "invalid_byok_headers"
+
+    def __init__(self, message: str, *, fields: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.fields = fields
+
+
+class GuestLLMConfigRequiredError(RuntimeError):
+    """Guest mode needs per-request BYOK headers; no operator key is used."""
+
+    code = "byok_headers_required"
+
+
+def set_request_llm_config(config: LLMConfig | None) -> Token[LLMConfig | None]:
+    """Install the per-request BYOK config; reset with the returned token."""
+    return _request_llm_config.set(config)
+
+
+def reset_request_llm_config(token: Token[LLMConfig | None]) -> None:
+    """Remove the per-request BYOK config installed by the matching set."""
+    _request_llm_config.reset(token)
+
+
+def get_request_llm_config() -> LLMConfig | None:
+    """The per-request BYOK config for this request, or None.
+
+    A copy, so a caller mutating it cannot change what later stages of the
+    same request (or a concurrent request) resolve.
+    """
+    config = _request_llm_config.get()
+    return config.model_copy() if config is not None else None
+
+
+def set_request_llm_config_error(
+    error: RequestLLMConfigError | None,
+) -> Token[RequestLLMConfigError | None]:
+    """Record why this request's BYOK headers are unusable, if they are."""
+    return _request_llm_config_error.set(error)
+
+
+def reset_request_llm_config_error(
+    token: Token[RequestLLMConfigError | None],
+) -> None:
+    """Remove the recorded BYOK header error installed by the matching set."""
+    _request_llm_config_error.reset(token)
+
+
+def get_request_llm_config_error() -> RequestLLMConfigError | None:
+    """Why this request's BYOK headers are unusable, or None."""
+    return _request_llm_config_error.get()
+
+
+def _request_header_value(
+    headers: Mapping[str, str], name: str, *, max_length: int
+) -> str:
+    value = headers.get(name, "")
+    if not isinstance(value, str):
+        raise RequestLLMConfigError(f"Header {name} is invalid.", fields=(name,))
+    value = value.strip()
+    if len(value) > max_length or any(
+        char.isspace() or ord(char) < 0x20 or ord(char) == 0x7F for char in value
+    ):
+        raise RequestLLMConfigError(f"Header {name} is invalid.", fields=(name,))
+    return value
+
+
+def request_llm_config_from_headers(
+    headers: Mapping[str, str],
+) -> LLMConfig | None:
+    """Build the BYOK config from ``x-aurora-llm-*`` headers, or None.
+
+    None only when no header is present (blank counts as absent). Any header
+    present makes the set authoritative: provider and model are required, a
+    key is required except for the keyless local-server providers, and
+    ``azure_foundry`` requires a Base URL. Missing pieces are never filled
+    from the operator's env/stored config.
+    """
+    provider = _request_header_value(
+        headers, REQUEST_LLM_PROVIDER_HEADER, max_length=64
+    )
+    model = _request_header_value(headers, REQUEST_LLM_MODEL_HEADER, max_length=200)
+    api_key = _request_header_value(
+        headers, REQUEST_LLM_API_KEY_HEADER, max_length=4096
+    )
+    api_base = _request_header_value(
+        headers, REQUEST_LLM_API_BASE_HEADER, max_length=2048
+    )
+    if not (provider or model or api_key or api_base):
+        return None
+
+    provider = normalize_provider(provider)
+    missing: list[str] = []
+    if not provider:
+        missing.append(REQUEST_LLM_PROVIDER_HEADER)
+    if not model:
+        missing.append(REQUEST_LLM_MODEL_HEADER)
+    if provider and provider not in REQUEST_LLM_PROVIDERS:
+        raise RequestLLMConfigError(
+            "The x-aurora-llm-provider header names a provider that cannot "
+            "be used with a per-request key.",
+            fields=(REQUEST_LLM_PROVIDER_HEADER,),
+        )
+    if provider and provider not in _REQUEST_LLM_KEYLESS_PROVIDERS and not api_key:
+        missing.append(REQUEST_LLM_API_KEY_HEADER)
+    if provider == "azure_foundry" and not api_base:
+        missing.append(REQUEST_LLM_API_BASE_HEADER)
+    if missing:
+        raise RequestLLMConfigError(
+            "Incomplete per-request LLM headers; missing: " + ", ".join(missing) + ".",
+            fields=tuple(missing),
+        )
+    reasoning_effort = _request_header_value(
+        headers, REQUEST_LLM_REASONING_EFFORT_HEADER, max_length=16
+    ).lower()
+    if reasoning_effort and reasoning_effort not in (
+        "minimal",
+        "low",
+        "medium",
+        "high",
+    ):
+        raise RequestLLMConfigError(
+            f"Header {REQUEST_LLM_REASONING_EFFORT_HEADER} is invalid.",
+            fields=(REQUEST_LLM_REASONING_EFFORT_HEADER,),
+        )
+    return LLMConfig(
+        provider=provider,
+        model=model,
+        api_key=api_key,
+        api_base=api_base or None,
+        reasoning_effort=cast(
+            "Literal['minimal', 'low', 'medium', 'high'] | None",
+            reasoning_effort or None,
+        ),
+    )
 
 
 def _is_azure_openai_foundry_endpoint(
@@ -1090,8 +1304,17 @@ def saved_endpoint_accepts_key(
 def get_llm_config() -> LLMConfig:
     """Get current LLM configuration.
 
-    Priority for api_key: top-level api_key > api_keys[provider] > env/settings
-    Priority for reasoning_effort: config.json > env/settings
+    A per-request BYOK config (``x-aurora-llm-*`` headers, see
+    ``request_llm_config_from_headers``) wins outright: it is returned as
+    given, with no field filled from env/stored config, and the stored
+    config is not even read. In guest mode (``AURORA_GUEST_MODE=1``) that
+    is the only source — without headers this raises
+    :class:`GuestLLMConfigRequiredError` rather than spending the
+    operator's key.
+
+    Otherwise, priority for api_key: top-level api_key >
+    api_keys[provider] > env/settings; priority for reasoning_effort:
+    config.json > env/settings.
 
     Runs a one-shot migration for existing gpt-5 users: if provider is openai,
     model contains 'gpt-5', and reasoning_effort is ABSENT from config.json
@@ -1100,6 +1323,21 @@ def get_llm_config() -> LLMConfig:
     field explicitly (empty string persisted by the PUT handler) will not
     have it restored.
     """
+    request_config = get_request_llm_config()
+    if request_config is not None:
+        return request_config
+    request_error = get_request_llm_config_error()
+    if request_error is not None:
+        # BYOK headers were sent but are unusable: surface that instead of
+        # silently spending the operator's stored/env key.
+        raise request_error
+    if getattr(settings, "aurora_guest_mode", False):
+        raise GuestLLMConfigRequiredError(
+            "Guest mode requires per-request LLM headers "
+            "(x-aurora-llm-provider, x-aurora-llm-model, "
+            "x-aurora-llm-api-key, and x-aurora-llm-api-base when the "
+            "provider needs one)."
+        )
     stored = load_config_file()
     provider = stored.get("provider", settings.llm_provider)
     model = stored.get("model", settings.llm_model)
@@ -1420,6 +1658,13 @@ def get_router(config: LLMConfig | None = None) -> tuple[Router | None, LLMConfi
         )
     if config.provider in ("claude_cli", "chatgpt"):
         return None, config
+
+    if _request_llm_config.get() is not None:
+        # Per-request BYOK: a fresh Router per call, never the process-wide
+        # cache. The cached Router holds the key it was built with, so
+        # caching a guest's Router would keep their key in memory past the
+        # request and could hand it to a later caller.
+        return _build_router(config), config
 
     key = _config_fingerprint(config)
     with _router_lock:
@@ -2277,7 +2522,12 @@ def operation_timeout_seconds(config: LLMConfig | None = None) -> float:
     that is the longer of the two: local models are slow.
     """
     if config is None:
-        config = get_llm_config()
+        try:
+            config = get_llm_config()
+        except (GuestLLMConfigRequiredError, RequestLLMConfigError):
+            # No usable BYOK headers yet (the route budget is read before
+            # the handler can refuse the request): the plain budget applies.
+            return float(settings.request_timeout_seconds)
     limit = settings.request_timeout_seconds
     if _is_own_server(config):
         limit = max(limit, settings.local_llm_timeout_seconds)

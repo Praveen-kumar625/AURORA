@@ -336,7 +336,15 @@ class Settings(BaseSettings):
     aurora_hosted_mode: bool = False
     # Explicit operator opt-in (AURORA_ALLOW_PRIVATE_LLM_ENDPOINTS=1) for a
     # hosted deployment whose model server really is on a private network.
+    # It never applies in guest mode, where the Base URL is caller-supplied.
     aurora_allow_private_llm_endpoints: bool = False
+
+    # Public guest mode (AURORA_GUEST_MODE=1): only health, status and the
+    # stateless /api/v1/guest endpoints answer; every DB-backed/shared route
+    # is refused (see app/guest_mode.py). Guests bring their own LLM key per
+    # request (x-aurora-llm-* headers); the operator's env/stored key is
+    # never used as a fallback and startup skips the database and queue.
+    aurora_guest_mode: bool = False
 
     # LLM spend guardrails (see app/ai_limits.py), counted per process across
     # every provider call, health probes included. 0 disables a limit.

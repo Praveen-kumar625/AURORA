@@ -24,7 +24,9 @@ from app.ai_limits import LLMRateLimitError
 from app.config import settings
 from app.database import DatabaseBusyError, db
 from app.endpoint_policy import EndpointBlockedError
+from app.guest_mode import GuestModeMiddleware
 from app.host_guard import HostGuardMiddleware
+from app.llm import GuestLLMConfigRequiredError, RequestLLMConfigError
 from app.pdf import close_pdf_renderer
 from app.routers import (
     applications_ai_router,
@@ -34,6 +36,7 @@ from app.routers import (
     chatgpt_router,
     config_router,
     enrichment_router,
+    guest_router,
     health_router,
     jobs_router,
     resume_wizard_router,
@@ -55,6 +58,12 @@ _configure_application_logging()
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Application lifespan manager."""
+    if settings.aurora_guest_mode:
+        # Stateless public deployment: no database, no queue, no stored
+        # keys to migrate. The guest endpoints need none of them.
+        logger.info("Guest mode: stateless, database and queue not started")
+        yield
+        return
     # Startup
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     if settings.database_url:
@@ -121,10 +130,17 @@ app = FastAPI(
     description="AI-powered resume tailoring for job descriptions",
     version=__version__,
     lifespan=lifespan,
-    # Hosted mode (access token set): no public API docs/schema.
-    docs_url=None if settings.aurora_access_token else "/docs",
-    redoc_url=None if settings.aurora_access_token else "/redoc",
-    openapi_url=None if settings.aurora_access_token else "/openapi.json",
+    # Hosted/guest mode: no public API docs/schema. (The guest middleware
+    # also refuses them if the mode is flipped on after import.)
+    docs_url=None
+    if settings.aurora_access_token or settings.aurora_guest_mode
+    else "/docs",
+    redoc_url=None
+    if settings.aurora_access_token or settings.aurora_guest_mode
+    else "/redoc",
+    openapi_url=None
+    if settings.aurora_access_token or settings.aurora_guest_mode
+    else "/openapi.json",
 )
 
 
@@ -154,6 +170,35 @@ async def llm_rate_limit_handler(
     )
 
 
+@app.exception_handler(GuestLLMConfigRequiredError)
+async def guest_llm_required_handler(
+    request: Request, error: GuestLLMConfigRequiredError
+) -> JSONResponse:
+    """422 when guest mode has no per-request BYOK headers to spend."""
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": str(error),
+            "code": GuestLLMConfigRequiredError.code,
+        },
+    )
+
+
+@app.exception_handler(RequestLLMConfigError)
+async def request_llm_config_handler(
+    request: Request, error: RequestLLMConfigError
+) -> JSONResponse:
+    """422 for incomplete/invalid BYOK headers; names headers, never values."""
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": str(error),
+            "code": error.code,
+            "fields": list(error.fields),
+        },
+    )
+
+
 @app.exception_handler(EndpointBlockedError)
 async def endpoint_blocked_handler(
     request: Request, error: EndpointBlockedError
@@ -173,8 +218,23 @@ app.add_middleware(
     allow_origins=[o for o in settings.effective_cors_origins if o != "*"],
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-Aurora-Access-Token"],
+    allow_headers=[
+        "Content-Type",
+        "Authorization",
+        "X-Aurora-Access-Token",
+        # Per-request BYOK headers (guest mode); values are never stored.
+        "X-Aurora-LLM-Provider",
+        "X-Aurora-LLM-Model",
+        "X-Aurora-LLM-Api-Key",
+        "X-Aurora-LLM-Api-Base",
+        "X-Aurora-LLM-Reasoning-Effort",
+    ],
 )
+# Guest-mode route block + BYOK header scoping. Added before the access and
+# host guards so it runs inside them (host first, then access token, then
+# guest/BYOK, then CORS): a blocked route still gets CORS headers, and an
+# access token, when set, still gates the guest endpoints.
+app.add_middleware(GuestModeMiddleware)
 # Optional shared-secret gate; inert unless AURORA_ACCESS_TOKEN is set.
 app.add_middleware(AccessGuardMiddleware, access_token=settings.aurora_access_token)
 # Added last so it runs first: reject requests for hosts this app does not serve.
@@ -190,6 +250,7 @@ app.include_router(applications_router, prefix="/api/v1")
 app.include_router(applications_ai_router, prefix="/api/v1")
 app.include_router(resume_wizard_router, prefix="/api/v1")
 app.include_router(ats_router, prefix="/api/v1")
+app.include_router(guest_router, prefix="/api/v1")
 app.include_router(chatgpt_router, prefix="/api/v1")
 app.include_router(writing_router, prefix="/api/v1")
 # OpenAI redirects to 127.0.0.1:<port>/auth/callback; the path is fixed.
@@ -202,7 +263,10 @@ async def root():
     return {
         "name": "AURORA API",
         "version": __version__,
-        "docs": "/docs",
+        "docs": None
+        if settings.aurora_access_token or settings.aurora_guest_mode
+        else "/docs",
+        "guest_mode": settings.aurora_guest_mode,
     }
 
 

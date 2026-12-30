@@ -12,22 +12,16 @@ import {
   regenerateItems,
 } from '@/lib/api/enrichment';
 import {
-  clearAllApiKeys,
-  deleteApiKey,
-  fetchApiKeyStatus,
   fetchFeatureConfig,
   fetchFeaturePrompts,
   fetchLanguageConfig,
-  fetchLlmConfig,
   fetchPromptConfig,
   fetchSystemStatus,
   resetDatabase,
   testLlmConnection,
-  updateApiKeys,
   updateFeatureConfig,
   updateFeaturePrompts,
   updateLanguageConfig,
-  updateLlmConfig,
   updatePromptConfig,
 } from '@/lib/api/config';
 import {
@@ -96,25 +90,13 @@ const ROWS: Row[] = [
     method: 'POST',
     path: '/resumes/r1/parse-check',
   },
-  // config
-  {
-    name: 'fetchLlmConfig',
-    call: () => fetchLlmConfig(),
-    method: 'GET',
-    path: '/config/llm-api-key',
-  },
-  {
-    name: 'updateLlmConfig',
-    call: () => updateLlmConfig({ provider: 'openai', model: 'gpt-4o' }),
-    method: 'PUT',
-    path: '/config/llm-api-key',
-    body: { provider: 'openai', model: 'gpt-4o' },
-  },
+  // config (LLM config + API keys are browser-only in guest mode; see
+  // tests/guest-api.test.ts. Only the connection test hits the server.)
   {
     name: 'testLlmConnection',
     call: () => testLlmConnection(),
     method: 'POST',
-    path: '/config/llm-test',
+    path: '/guest/llm-test',
   },
   { name: 'fetchSystemStatus', call: () => fetchSystemStatus(), method: 'GET', path: '/status' },
   {
@@ -168,31 +150,6 @@ const ROWS: Row[] = [
     method: 'PUT',
     path: '/config/feature-prompts',
     body: { cover_letter_prompt: 'x' },
-  },
-  {
-    name: 'fetchApiKeyStatus',
-    call: () => fetchApiKeyStatus(),
-    method: 'GET',
-    path: '/config/api-keys',
-  },
-  {
-    name: 'updateApiKeys',
-    call: () => updateApiKeys({ openai: 'sk-x' }),
-    method: 'POST',
-    path: '/config/api-keys',
-    body: { openai: 'sk-x' },
-  },
-  {
-    name: 'deleteApiKey',
-    call: () => deleteApiKey('openai'),
-    method: 'DELETE',
-    path: '/config/api-keys/openai',
-  },
-  {
-    name: 'clearAllApiKeys',
-    call: () => clearAllApiKeys(),
-    method: 'DELETE',
-    path: '/config/api-keys?confirm=CLEAR_ALL_KEYS',
   },
   { name: 'resetDatabase', call: () => resetDatabase(), method: 'POST', path: '/config/reset' },
   // enrichment
@@ -463,7 +420,7 @@ describe('lib/api request contract', () => {
   beforeAll(installNodeFormData);
 
   it('covers every function with an error path', () => {
-    expect(ROWS).toHaveLength(55);
+    expect(ROWS).toHaveLength(49);
     expect(new Set(ROWS.map((r) => r.name)).size).toBe(ROWS.length);
   });
 
