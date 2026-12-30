@@ -26,7 +26,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-TAG="AURORA:smoke"
+TAG="aurora:smoke"
 PORT="${SMOKE_PORT:-3100}"
 HEALTH_TIMEOUT="${SMOKE_HEALTH_TIMEOUT:-120}"
 BUILD=1

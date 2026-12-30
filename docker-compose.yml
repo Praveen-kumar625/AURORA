@@ -1,7 +1,7 @@
 # Praveen Kumar Jayswal
 services:
   AURORA:
-    image: ghcr.io/Praveen/AURORA
+    image: ghcr.io/praveen-kumar625/aurora
     build:
       context: .
       # Optional, for slow networks (empty by default = no change):

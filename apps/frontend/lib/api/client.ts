@@ -150,8 +150,17 @@ export async function apiFetch(
     controller.abort();
   }, timeout);
 
+  // Server-side calls (print pages) go straight to the backend, bypassing the
+  // /api proxy route that injects the access token for browser calls.
+  const serverToken = typeof window === 'undefined' ? process.env.AURORA_ACCESS_TOKEN : undefined;
+  const headers = serverToken
+    ? { ...options?.headers, 'x-aurora-access-token': serverToken }
+    : options?.headers;
+
   try {
-    const request = fetch(url, { ...options, signal: controller.signal }).then(bufferResponse);
+    const request = fetch(url, { ...options, headers, signal: controller.signal }).then(
+      bufferResponse
+    );
     return await Promise.race([request, cancellation]);
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {

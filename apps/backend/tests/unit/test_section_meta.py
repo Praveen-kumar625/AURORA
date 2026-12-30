@@ -255,3 +255,17 @@ def test_an_integer_order_too_large_for_a_float_still_counts() -> None:
     meta = _meta_by_key(normalize_resume_data(data))
 
     assert meta["publications"]["order"] == 10**400 + 1
+
+
+def test_duplicated_section_meta_is_deduped_first_entry_wins() -> None:
+    data = _parsed_resume()
+    doubled = copy.deepcopy(DEFAULT_SECTION_META)
+    data["sectionMeta"] = doubled + copy.deepcopy(DEFAULT_SECTION_META)
+
+    normalized = normalize_resume_data(data)
+
+    ids = [meta["id"] for meta in normalized["sectionMeta"]]
+    assert len(ids) == len(set(ids))
+    assert ids[: len(DEFAULT_SECTION_META)] == [
+        meta["id"] for meta in DEFAULT_SECTION_META
+    ]

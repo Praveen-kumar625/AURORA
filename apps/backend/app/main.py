@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.access_guard import AccessGuardMiddleware
 from app.ai_budget import operation_error_content
 from app.config import settings
 from app.database import DatabaseBusyError, db
@@ -118,6 +119,10 @@ app = FastAPI(
     description="AI-powered resume tailoring for job descriptions",
     version=__version__,
     lifespan=lifespan,
+    # Hosted mode (access token set): no public API docs/schema.
+    docs_url=None if settings.aurora_access_token else "/docs",
+    redoc_url=None if settings.aurora_access_token else "/redoc",
+    openapi_url=None if settings.aurora_access_token else "/openapi.json",
 )
 
 
@@ -135,13 +140,19 @@ async def database_busy_handler(
     )
 
 
-# CORS middleware - origins configurable via CORS_ORIGINS env var
+# CORS middleware - origins configurable via CORS_ORIGINS env var.
+# Wildcards are dropped: with credentials they would reflect any origin.
+# No cookie auth exists, so credentials stay off.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.effective_cors_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=[o for o in settings.effective_cors_origins if o != "*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Aurora-Access-Token"],
+)
+# Optional shared-secret gate; inert unless AURORA_ACCESS_TOKEN is set.
+app.add_middleware(
+    AccessGuardMiddleware, access_token=settings.aurora_access_token
 )
 # Added last so it runs first: reject requests for hosts this app does not serve.
 app.add_middleware(HostGuardMiddleware, allowed_hosts=settings.effective_allowed_hosts)

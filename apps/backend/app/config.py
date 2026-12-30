@@ -322,6 +322,17 @@ class Settings(BaseSettings):
     # address or another name, e.g. ALLOWED_HOSTS=192.168.1.20.
     allowed_hosts: str = ""
 
+    # Optional shared secret for public deployments (see app/access_guard.py).
+    # When set, /api/v1 requires it as X-Aurora-Access-Token or Bearer, except
+    # the /api/v1/health liveness probe. Unset: no gate (local default).
+    aurora_access_token: str = ""
+
+    # The frontend's optional Basic-auth gate (AURORA_UI_USER /
+    # AURORA_UI_PASSWORD there). The PDF renderer presents the same pair when
+    # it loads print pages; unset when the gate is off.
+    aurora_ui_user: str = ""
+    aurora_ui_password: str = ""
+
     @property
     def effective_allowed_hosts(self) -> list[str]:
         """Hosts the API accepts in ``Host`` / ``X-Forwarded-Host`` (DNS rebinding guard)."""

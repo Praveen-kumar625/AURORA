@@ -24,6 +24,7 @@ function meta(overrides: Partial<SectionMeta>): SectionMeta {
     isVisible: true,
     order: 0,
     ...overrides,
+    key: overrides.key ?? overrides.id ?? 'x',
   } as SectionMeta;
 }
 
@@ -125,5 +126,13 @@ describe('withLocalizedDefaultSections', () => {
     expect(out.sectionMeta).toHaveLength(DEFAULT_SECTION_META.length);
     const summary = out.sectionMeta!.find((s) => s.id === 'summary');
     expect(summary!.displayName).toBe('t:resume.sections.summary');
+  });
+});
+
+describe('getSortedSections duplicate metadata', () => {
+  it('renders a duplicated section only once, first entry wins', () => {
+    const doubled = [...DEFAULT_SECTION_META, ...DEFAULT_SECTION_META];
+    const sorted = getSortedSections(resume(doubled));
+    expect(sorted.map((s) => s.id)).toEqual(DEFAULT_SECTION_META.map((s) => s.id));
   });
 });

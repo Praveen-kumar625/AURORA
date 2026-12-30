@@ -134,10 +134,18 @@ export function getSectionMeta(resumeData: ResumeData): SectionMeta[] {
 
 /**
  * Get sorted sections (visible only) for rendering.
+ *
+ * A duplicated metadata entry would render its section twice, turning a
+ * one-page resume into two identical pages, so the first entry per key wins (rendering switches on key).
  */
 export function getSortedSections(resumeData: ResumeData): SectionMeta[] {
+  const seen = new Set<string>();
   return [...getSectionMeta(resumeData)]
-    .filter((s) => s.isVisible)
+    .filter((s) => {
+      if (!s.isVisible || seen.has(s.key)) return false;
+      seen.add(s.key);
+      return true;
+    })
     .sort((a, b) => a.order - b.order);
 }
 

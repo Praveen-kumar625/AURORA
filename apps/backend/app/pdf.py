@@ -541,8 +541,22 @@ def _same_origin_only(
                 await route.abort()
                 return
             try:
+                # When the frontend's Basic-auth gate is on, the print page
+                # needs the same credentials a browser would present.
+                ui_user = os.environ.get("AURORA_UI_USER", "")
+                ui_password = os.environ.get("AURORA_UI_PASSWORD", "")
+                headers = None
+                if ui_user and ui_password:
+                    import base64
+
+                    basic = base64.b64encode(
+                        f"{ui_user}:{ui_password}".encode()
+                    ).decode()
+                    headers = {"Authorization": f"Basic {basic}"}
                 response = await route.fetch(
-                    max_redirects=0, timeout=_stage_timeout_ms(deadline)
+                    max_redirects=0,
+                    timeout=_stage_timeout_ms(deadline),
+                    headers=headers,
                 )
             except PlaywrightError as error:
                 if not page.is_closed():

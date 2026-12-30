@@ -606,6 +606,24 @@ def normalize_resume_data(data: dict[str, Any]) -> dict[str, Any]:
         # Use deepcopy to avoid shared mutable reference bug
         # Without this, all resumes would share the same list reference
         data["sectionMeta"] = copy.deepcopy(DEFAULT_SECTION_META)
+    if isinstance(data.get("sectionMeta"), list):
+        # A duplicated metadata entry renders its section twice, so a
+        # one-page resume previews and prints as two identical pages.
+        # Keep the first entry per key (rendering switches on key; falling back to id); entries that
+        # aren't objects are left for schema validation to reject.
+        seen: set[str] = set()
+        deduped: list[Any] = []
+        for meta in data["sectionMeta"]:
+            identity = None
+            if isinstance(meta, dict):
+                raw = meta.get("key") or meta.get("id")
+                identity = raw if isinstance(raw, str) and raw else None
+            if identity is not None:
+                if identity in seen:
+                    continue
+                seen.add(identity)
+            deduped.append(meta)
+        data["sectionMeta"] = deduped
     if "customSections" not in data:
         data["customSections"] = {}
     if isinstance(data["sectionMeta"], list) and isinstance(
